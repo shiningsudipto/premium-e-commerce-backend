@@ -1,0 +1,12 @@
+// Prisma schema is split by domain; every *.prisma file in this folder is loaded.
+// Conventions (spec §3.6): cuid IDs, money as Int minor units + Char(3) currency,
+// `version` for optimistic concurrency, `archivedAt` for soft delete.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}

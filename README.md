@@ -1,43 +1,81 @@
 # premium-ec-backend
 
-Express 5 + TypeScript API for Premium EC.
+Express 5 + TypeScript API and background worker for Premium EC. It implements Phases 0 and 1 of [the implementation plan](../premium-ecommerce-implementation-plan.md): platform foundations plus core commerce.
 
-- **PostgreSQL** via Prisma 7 (`@prisma/adapter-pg`): relational/core data
-- **MongoDB** via Mongoose: flexible/high-volume data (logs, events, etc.)
+- **PostgreSQL** (Prisma 7, `@prisma/adapter-pg`) holds all transactional data.
+- **MongoDB** (Mongoose) holds the audit log and search logs only ([ADR 0004](docs/adr/0004-mongodb-scope.md)).
+- **pg-boss** on Postgres runs jobs, outbox subscribers and schedules ([ADR 0003](docs/adr/0003-job-queue-pg-boss.md)).
 
-## Setup
+## Running it
 
 ```bash
-npm install            # also runs prisma generate
-cp .env.example .env   # then fill in DATABASE_URL / MONGODB_URI
-npm run prisma:migrate # create tables in Postgres
-npm run dev            # http://localhost:4000/api/health
+npm install                # also generates the Prisma client
+cp .env.example .env       # set DATABASE_URL, MONGODB_URI and the three secrets
+npm run db:migrate         # prisma migrate deploy
+npm run db:seed            # demo store; prints the Owner login
+npm run dev                # API on http://localhost:4000
+npm run dev:worker         # worker: outbox, emails, audit log, schedules
 ```
 
-## Scripts
+The seeded Owner must enroll in TOTP MFA at first sign-in (`POST /v1/admin/auth/login` returns `mfa_enrollment_required`). Without `SMTP_URL`, emails are written to the worker log. Without `S3_BUCKET`, media uploads return `STORAGE_NOT_CONFIGURED`.
 
-| Script                    | Description                         |
-| ------------------------- | ----------------------------------- |
-| `npm run dev`             | Start with hot reload (tsx)         |
-| `npm run build`           | Generate Prisma client + compile    |
-| `npm start`               | Run compiled build from `dist/`     |
-| `npm run typecheck`       | Type-check without emitting         |
-| `npm run prisma:migrate`  | Create/apply a dev migration        |
-| `npm run prisma:studio`   | Open Prisma Studio                  |
+| Script                                        | What it does                                                      |
+| --------------------------------------------- | ----------------------------------------------------------------- |
+| `npm run dev` / `dev:worker`                  | API / worker with reload                                          |
+| `npm run build` then `start` / `start:worker` | Production build in `dist/`                                       |
+| `npm test`                                    | Unit and integration tests                                        |
+| `npm run test:unit`                           | Pure engines and core logic; no database needed                   |
+| `npm run test:integration`                    | The real app against `DATABASE_URL` and `MONGODB_URI` (see below) |
+| `npm run typecheck`, `lint`, `format`         | `tsc`, ESLint (including module boundaries), Prettier             |
+| `npm run openapi`                             | Writes `openapi.json` for the frontends' typed clients            |
+| `npm run db:migrate`, `db:seed`               | Apply migrations, seed the demo store                             |
 
-## Structure
+### Integration tests
+
+They run against whatever `DATABASE_URL` and `MONGODB_URI` point to, and refuse to start if the URL looks like production. Each run creates uniquely named staff, customers, products and orders, then deletes them. Cleanup also deletes **every** outbox event created during the run, so don't run the tests against a database whose worker is processing real traffic.
+
+## API surface
+
+The full contract is `openapi.json` (also served at `/v1/openapi.json` outside production).
+
+| Prefix                                                                           | Who                          | Highlights                                                                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/v1/store/auth`                                                                 | public                       | guest token, register, login, refresh (rotating), password reset                                                                                                                                                                                            |
+| `/v1/store/products`, `/categories`, `/collections`, `/search`                   | public                       | filters (`option.Color=Tan`, `attr.material=leather`, `vendor`, price, `inStock`), facets, sort, typo-tolerant search, typeahead                                                                                                                            |
+| `/v1/store/carts`, `/checkout`                                                   | guest or customer            | repriced cart, shipping quotes, tax, guest→customer merge, idempotent order placement                                                                                                                                                                       |
+| `/v1/store/account`, `/orders`                                                   | customer                     | profile, addresses, order history (own data only)                                                                                                                                                                                                           |
+| `/v1/store/pages`, `/menus`, `/redirects`, `/sitemap/:kind`, `/flags`, `/config` | public                       | content and storefront configuration                                                                                                                                                                                                                        |
+| `/v1/admin/auth`                                                                 | staff                        | login → MFA verify or enroll, refresh, `me` (permissions for UI gating)                                                                                                                                                                                     |
+| `/v1/admin/...`                                                                  | staff (permission per route) | products, variants, prices, categories, collections, attributes, inventory, orders (fulfil, mark paid, refund, cancel, hold), customers, shipping, tax, markets, media, content, notification templates, settings, flags, staff, roles, API keys, audit log |
+| `/v1/webhooks/payments/:provider`                                                | providers                    | signature-verified, idempotent callbacks (none in Phase 1: manual payments only)                                                                                                                                                                            |
+| `/health/live`, `/health/ready`                                                  | probes                       | readiness checks Postgres and the queue; Mongo only degrades it                                                                                                                                                                                             |
+
+Errors always have the shape `{ "code": "INSUFFICIENT_STOCK", "message": "...", "details": ... }`. The codes are listed in `src/core/errors.ts`.
+
+## Layout
 
 ```
-prisma/schema.prisma      Postgres models
-prisma7.config.ts         Prisma CLI config
-src/
-  server.ts               Entry: connects DBs, starts HTTP server
-  app.ts                  Express app + middleware
-  config/env.ts           Validated env vars (zod)
-  lib/prisma.ts           Prisma client
-  lib/mongo.ts            Mongoose connection
-  models/                 Mongoose models
-  modules/<feature>/      Feature routes/controllers/services
-  routes/index.ts         Mounts feature routers under /api
-  middleware/             Error handling
+prisma/schema/*.prisma     data model, split by domain
+prisma/migrations/         SQL migrations (search column, GIN indexes and order sequence added by hand)
+src/server.ts, worker.ts   process entry points
+src/app.ts                 middleware chain (spec §3.3)
+src/routes.ts              every router, by surface
+src/core/                  auth, permissions, route helper, errors, outbox, audit, settings, flags,
+                           idempotency, rate limits, queue, cache invalidation
+src/contracts/             shared schemas, settings registry, OpenAPI builder
+src/adapters/              payment (manual), email (SMTP or log), storage (S3)
+src/modules/<module>/      *.routes, *.service, *.schemas, *.engine, *.states (ADR 0008)
+src/jobs/                  outbox dispatcher and subscribers (audit → Mongo, revalidation, emails)
+src/mongo/                 Mongo connection and models
+src/scripts/               seed, OpenAPI generator
+test/                      integration tests
+docs/adr/                  decisions made while building
 ```
+
+## Conventions
+
+- Money is integer minor units plus a 3-letter currency. Mutable admin entities carry a `version` that updates must send back (`VERSION_CONFLICT` on mismatch).
+- Code checks permissions, never role names. Roles live in the database and the Owner can edit them.
+- Every admin mutation writes an audit event in the same transaction. Domain events go through the transactional outbox (`writeEvent`).
+- Order placement and refunds require an `Idempotency-Key` header.
+- Business settings are declared in `src/contracts/settings.ts` and resolve market → channel → global → default.

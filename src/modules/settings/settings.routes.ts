@@ -1,0 +1,128 @@
+import { z } from "zod";
+import { settings } from "../../contracts/settings.js";
+import { evaluateAll, flagContext, flagTargeting } from "../../core/flags.js";
+import { ApiRouter } from "../../core/http.js";
+import * as service from "./settings.service.js";
+
+const scope = z.enum(["global", "channel", "market"]);
+
+const flag = z.object({
+  key: z.string(),
+  description: z.string(),
+  owner: z.string().nullable(),
+  enabled: z.boolean(),
+  killSwitch: z.boolean(),
+  targeting: z.unknown(),
+  version: z.number(),
+  updatedAt: z.date(),
+});
+
+export const adminSettingsRouter = new ApiRouter("/v1/admin", "Settings & flags")
+  .route({
+    method: "get",
+    path: "/settings",
+    summary: "Settings registry with stored values per scope (secrets masked)",
+    auth: "admin",
+    permission: "settings.read",
+    handler: ({ actor }) => service.listSettings(actor!),
+  })
+  .route({
+    method: "put",
+    path: "/settings/:key",
+    summary: "Set a setting at a scope (checks the setting's own permission)",
+    auth: "admin",
+    params: z.object({ key: z.string() }),
+    body: z.object({ scope, scopeId: z.string().nullish(), value: z.unknown(), version: z.number().int().optional() }),
+    handler: ({ actor, params, body }) => service.setSetting(actor!, { key: params.key, ...body }),
+  })
+  .route({
+    method: "delete",
+    path: "/settings/:key",
+    summary: "Remove a stored value so the next scope up (or the default) applies",
+    auth: "admin",
+    params: z.object({ key: z.string() }),
+    query: z.object({ scope, scopeId: z.string().optional() }),
+    handler: ({ actor, params, query }) => service.resetSetting(actor!, { key: params.key, ...query }),
+  })
+  .route({
+    method: "get",
+    path: "/settings-export",
+    summary: "Export settings as JSON (secrets excluded)",
+    auth: "admin",
+    permission: "settings.read",
+    handler: () => service.exportSettings(),
+  })
+  .route({
+    method: "post",
+    path: "/settings-import",
+    summary: "Import settings JSON; validates everything before applying anything",
+    auth: "admin",
+    permission: "settings.write",
+    status: 200,
+    body: z.object({
+      dryRun: z.boolean().default(true),
+      settings: z.array(z.object({ key: z.string(), scope, scopeId: z.string().nullish(), value: z.unknown() })),
+    }),
+    handler: ({ actor, body }) => service.importSettings(actor!, body.settings, body.dryRun),
+  })
+  .route({
+    method: "get",
+    path: "/flags",
+    summary: "List feature flags",
+    auth: "admin",
+    permission: "settings.read",
+    response: z.array(flag),
+    handler: () => service.listFlags(),
+  })
+  .route({
+    method: "put",
+    path: "/flags/:key",
+    summary: "Create or update a feature flag (targeting, kill switch)",
+    auth: "admin",
+    permission: "flags.write",
+    params: z.object({ key: z.string().regex(/^[a-z0-9_.]+$/) }),
+    body: z.object({
+      description: z.string().optional(),
+      owner: z.string().nullish(),
+      enabled: z.boolean().optional(),
+      killSwitch: z.boolean().optional(),
+      targeting: flagTargeting.optional(),
+      version: z.number().int().optional(),
+    }),
+    response: flag,
+    handler: ({ actor, params, body }) => service.upsertFlag(actor!, params.key, body),
+  });
+
+// Public storefront configuration: evaluated flags + the non-secret settings the UI needs.
+export const storeConfigRouter = new ApiRouter("/v1/store", "Store config")
+  .route({
+    method: "get",
+    path: "/flags",
+    summary: "Feature flags evaluated for this shopper, market and channel",
+    auth: "public",
+    response: z.record(z.string(), z.boolean()),
+    handler: ({ ctx, actor }) => evaluateAll(flagContext(ctx, actor)),
+  })
+  .route({
+    method: "get",
+    path: "/config",
+    summary: "Storefront configuration for the current market",
+    auth: "public",
+    response: z.object({
+      storeName: z.string(),
+      supportEmail: z.string(),
+      guestCheckout: z.boolean(),
+      market: z.object({ handle: z.string(), currency: z.string(), locales: z.array(z.string()), defaultLocale: z.string(), taxInclusive: z.boolean() }),
+      locale: z.string(),
+    }),
+    handler: async ({ ctx }) => {
+      const scope = { marketId: ctx.market.id, channelId: ctx.channel.id };
+      return {
+        storeName: await settings.get("store.name", scope),
+        supportEmail: await settings.get("store.support_email", scope),
+        guestCheckout: await settings.get("checkout.guest_enabled", scope),
+        market: ctx.market,
+        locale: ctx.locale,
+      };
+    },
+  });

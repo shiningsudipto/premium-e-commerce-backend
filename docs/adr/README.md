@@ -1,0 +1,12 @@
+# Architecture decision records
+
+| #                                          | Decision                                                         | Status   |
+| ------------------------------------------ | ---------------------------------------------------------------- | -------- |
+| [0001](0001-shared-types-openapi.md)       | Frontends get types from a generated OpenAPI document (R1)       | Accepted |
+| [0002](0002-auth-transport-bff.md)         | Tokens in response bodies; the Next.js BFF owns cookies (D11)    | Accepted |
+| [0003](0003-job-queue-pg-boss.md)          | pg-boss for jobs and outbox subscribers (D12)                    | Accepted |
+| [0004](0004-mongodb-scope.md)              | MongoDB holds append-only logs only, written by the worker (D14) | Accepted |
+| [0005](0005-email-templates-handlebars.md) | Handlebars templates stored in Postgres (D19)                    | Accepted |
+| [0006](0006-pay-later-orders.md)           | Pay-later (cash on delivery) orders may ship before payment      | Accepted |
+| [0007](0007-phase-1-product-defaults.md)   | Defaults for D1, D3, D4 and D6, configurable as settings         | Accepted |
+| [0008](0008-module-layout.md)              | Module layout: routes + service + schemas                        | Accepted |

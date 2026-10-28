@@ -1,19 +1,67 @@
-import express from "express";
 import cors from "cors";
+import express from "express";
 import helmet from "helmet";
-import morgan from "morgan";
-import { env } from "./config/env.js";
-import { router } from "./routes/index.js";
-import { errorHandler, notFound } from "./middleware/error-handler.js";
+import { pinoHttp } from "pino-http";
+import { buildOpenApi } from "./contracts/openapi.js";
+import { env, isProduction } from "./config/env.js";
+import { authenticate } from "./core/authenticate.js";
+import { errorHandler, notFoundHandler } from "./core/error-handler.js";
+import { logger } from "./core/logger.js";
+import { correlationId, resolveMarket } from "./core/request-context.js";
+import { healthRouter } from "./modules/health/health.routes.js";
+import { routers } from "./routes.js";
 
-export const app = express();
+declare module "express-serve-static-core" {
+  interface Request {
+    // raw body for webhook signature verification
+    rawBody?: Buffer;
+  }
+}
 
-app.use(helmet());
-app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
-app.use(express.json());
-app.use(morgan(env.NODE_ENV === "production" ? "combined" : "dev"));
+export function createApp() {
+  const app = express();
+  app.disable("x-powered-by");
+  // behind a proxy/load balancer in every deployed environment
+  app.set("trust proxy", 1);
 
-app.use("/api", router);
+  // middleware chain (spec §3.3; order matters)
+  app.use(correlationId);
+  app.use(
+    pinoHttp({
+      logger,
+      genReqId: (req) => (req as express.Request).ctx.correlationId,
+      autoLogging: { ignore: (req) => req.url?.startsWith("/health") ?? false },
+    }),
+  );
+  app.use(helmet());
+  app.use(
+    cors({
+      origin: env.CORS_ORIGINS.length ? env.CORS_ORIGINS : !isProduction,
+      credentials: true,
+      exposedHeaders: ["x-request-id", "ratelimit", "ratelimit-policy"],
+    }),
+  );
+  app.use(
+    express.json({
+      limit: env.BODY_LIMIT,
+      verify: (req, _res, buf) => {
+        if ((req as express.Request).url.startsWith("/v1/webhooks")) (req as express.Request).rawBody = buf;
+      },
+    }),
+  );
 
-app.use(notFound);
-app.use(errorHandler);
+  app.use("/health", healthRouter);
+  if (!isProduction) {
+    app.get("/v1/openapi.json", (_req, res) => {
+      res.json(buildOpenApi());
+    });
+  }
+
+  app.use(authenticate);
+  app.use(resolveMarket);
+  for (const r of routers) app.use(r.basePath, r.router);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+  return app;
+}

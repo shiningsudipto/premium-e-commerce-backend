@@ -1,12 +1,61 @@
 import "dotenv/config";
 import { z } from "zod";
 
+const csv = z
+  .string()
+  .default("")
+  .transform((s) =>
+    s
+      .split(",")
+      .map((v) => v.trim())
+      .filter(Boolean),
+  );
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().default(4000),
-  CORS_ORIGIN: z.string().default("http://localhost:3000"),
+  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+  // storefront + admin origins
+  CORS_ORIGINS: csv,
+  BODY_LIMIT: z.string().default("1mb"),
+
   DATABASE_URL: z.string().min(1),
   MONGODB_URI: z.string().optional(),
+
+  // auth (spec §3.4): separate secrets per audience
+  CUSTOMER_JWT_SECRET: z.string().min(32),
+  ADMIN_JWT_SECRET: z.string().min(32),
+  CUSTOMER_ACCESS_TTL_SECONDS: z.coerce.number().default(15 * 60),
+  CUSTOMER_REFRESH_TTL_DAYS: z.coerce.number().default(30),
+  ADMIN_ACCESS_TTL_SECONDS: z.coerce.number().default(10 * 60),
+  ADMIN_SESSION_TTL_MINUTES: z.coerce.number().default(12 * 60),
+  GUEST_TTL_DAYS: z.coerce.number().default(30),
+  // 32-byte key, base64; encrypts MFA secrets and other secrets at rest
+  APP_ENCRYPTION_KEY: z.string().refine((v) => Buffer.from(v, "base64").length === 32, "must be 32 bytes, base64-encoded"),
+  MFA_ISSUER: z.string().default("Premium EC"),
+
+  // storefront cache revalidation (worker → Next.js)
+  STOREFRONT_REVALIDATE_URL: z.string().url().optional(),
+  REVALIDATE_SECRET: z.string().optional(),
+  STOREFRONT_URL: z.string().url().default("http://localhost:3000"),
+
+  // email
+  SMTP_URL: z.string().optional(),
+  EMAIL_FROM: z.string().default("Premium EC <no-reply@example.com>"),
+
+  // S3-compatible storage
+  S3_ENDPOINT: z.string().optional(),
+  S3_REGION: z.string().default("auto"),
+  S3_BUCKET: z.string().optional(),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_PUBLIC_URL: z.string().optional(),
+  S3_FORCE_PATH_STYLE: z.stringbool().default(false),
+
+  AUDIT_RETENTION_DAYS: z.coerce.number().default(365),
+  SEARCH_LOG_RETENTION_DAYS: z.coerce.number().default(90),
+  // disable the Postgres-backed rate limiter (e.g. in tests)
+  RATE_LIMIT_ENABLED: z.stringbool().default(true),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -17,3 +66,4 @@ if (!parsed.success) {
 }
 
 export const env = parsed.data;
+export const isProduction = env.NODE_ENV === "production";

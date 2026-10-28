@@ -1,0 +1,168 @@
+enum SettingScope {
+  GLOBAL
+  CHANNEL
+  MARKET
+}
+
+model Setting {
+  id        String       @id @default(cuid())
+  key       String
+  scope     SettingScope
+  // "" for GLOBAL
+  scopeId   String       @default("")
+  value     Json
+  version   Int          @default(0)
+  updatedBy String?
+  updatedAt DateTime     @updatedAt
+
+  @@unique([key, scope, scopeId])
+}
+
+model FeatureFlag {
+  key         String   @id
+  description String
+  owner       String?
+  enabled     Boolean  @default(false)
+  // { markets?: string[], channels?: string[], customerIds?: string[], groups?: string[], percentage?: number }
+  targeting   Json     @default("{}")
+  // when true the flag is off everywhere regardless of targeting
+  killSwitch  Boolean  @default(false)
+  version     Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model OutboxEvent {
+  id            String    @id @default(cuid())
+  type          String
+  version       Int       @default(1)
+  payload       Json
+  actor         Json
+  correlationId String?
+  occurredAt    DateTime  @default(now())
+  dispatchedAt  DateTime?
+  attempts      Int       @default(0)
+  lastError     String?
+
+  @@index([dispatchedAt, occurredAt])
+}
+
+// Dedupe for event subscribers: one row per (subscriber, event) once handled.
+model EventReceipt {
+  subscriber  String
+  eventId     String
+  processedAt DateTime @default(now())
+
+  @@id([subscriber, eventId])
+}
+
+model IdempotencyKey {
+  key          String
+  // actor identity the key belongs to ("customer:abc", "guest:xyz", "admin:def")
+  scope        String
+  method       String
+  path         String
+  requestHash  String
+  // null while the first request is still running
+  statusCode   Int?
+  responseBody Json?
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+
+  @@id([key, scope])
+  @@index([expiresAt])
+}
+
+model RateLimitHit {
+  key     String   @id
+  hits    Int
+  resetAt DateTime
+
+  @@index([resetAt])
+}
+
+// Inbound provider webhooks already processed (idempotency)
+model WebhookReceipt {
+  provider    String
+  eventId     String
+  processedAt DateTime @default(now())
+
+  @@id([provider, eventId])
+}
+
+model Market {
+  id            String     @id @default(cuid())
+  handle        String     @unique
+  name          String
+  currency      String     @db.Char(3)
+  defaultLocale String
+  locales       String[]
+  countries     String[]
+  // D1: tax display is configured per market
+  taxInclusive  Boolean    @default(false)
+  priceListId   String?
+  priceList     PriceList? @relation("MarketDefaultPriceList", fields: [priceListId], references: [id])
+  isDefault     Boolean    @default(false)
+  isActive      Boolean    @default(true)
+  carts         Cart[]
+  orders        Order[]
+  version       Int        @default(0)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+}
+
+model Channel {
+  id         String           @id @default(cuid())
+  handle     String           @unique
+  name       String
+  isDefault  Boolean          @default(false)
+  products   ProductChannel[]
+  priceLists PriceList[]
+  carts      Cart[]
+  orders     Order[]
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+}
+
+model Location {
+  id           String                @id @default(cuid())
+  handle       String                @unique
+  name         String
+  address      Json                  @default("{}")
+  isDefault    Boolean               @default(false)
+  isActive     Boolean               @default(true)
+  inventory    InventoryLevel[]
+  adjustments  InventoryAdjustment[]
+  fulfillments Fulfillment[]
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+}
+
+model Media {
+  id          String         @id @default(cuid())
+  key         String         @unique
+  url         String
+  mimeType    String
+  sizeBytes   Int
+  width       Int?
+  height      Int?
+  alt         String?
+  focalPoint  Json?
+  tags        String[]
+  createdById String?
+  products    ProductMedia[]
+  archivedAt  DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+}
+
+model Translation {
+  id        String   @id @default(cuid())
+  locale    String
+  namespace String
+  key       String
+  value     String
+  updatedAt DateTime @updatedAt
+
+  @@unique([locale, namespace, key])
+}

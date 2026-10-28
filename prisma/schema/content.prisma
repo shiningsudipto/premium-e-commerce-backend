@@ -1,0 +1,65 @@
+enum PageStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+}
+
+model Redirect {
+  id         String   @id @default(cuid())
+  // storefront path without market prefix, e.g. "/products/old-handle"
+  fromPath   String   @unique
+  toPath     String
+  statusCode Int      @default(301)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Menu {
+  id        String   @id @default(cuid())
+  handle    String   @unique
+  name      String
+  // nested tree: [{ label, type: "category"|"collection"|"page"|"product"|"url", ref?, url?, children? }]
+  items     Json     @default("[]")
+  version   Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Phase 1: a single block tree per page. Phase 2 adds PageVersion for draft/preview/rollback.
+model Page {
+  id          String     @id @default(cuid())
+  handle      String     @unique
+  title       String
+  status      PageStatus @default(DRAFT)
+  // [{ type: "hero" | "rich_text" | "product_grid", props: {...} }]
+  blocks      Json       @default("[]")
+  seo         Json       @default("{}")
+  publishedAt DateTime?
+  version     Int        @default(0)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model NotificationTemplate {
+  id        String              @id @default(cuid())
+  // e.g. "order.confirmation"
+  key       String
+  channel   NotificationChannel @default(EMAIL)
+  locale    String
+  subject   String
+  // Handlebars templates
+  bodyHtml  String
+  bodyText  String
+  isActive  Boolean             @default(true)
+  version   Int                 @default(0)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  @@unique([key, channel, locale])
+}

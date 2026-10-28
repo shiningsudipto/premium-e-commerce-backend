@@ -1,26 +1,37 @@
-import { app } from "./app.js";
+import { createApp } from "./app.js";
 import { env } from "./config/env.js";
+import { onChange, startChangeListener, stopChangeListener } from "./core/change-listener.js";
+import { logger } from "./core/logger.js";
+import { getBoss, stopBoss } from "./core/queue.js";
 import { prisma } from "./lib/prisma.js";
-import { connectMongo, disconnectMongo } from "./lib/mongo.js";
+import { connectMongo, disconnectMongo } from "./mongo/connection.js";
+import { clearCustomFieldCache } from "./modules/custom-fields/custom-fields.service.js";
+import { clearPriceListCache } from "./modules/pricing/pricing.service.js";
 
 async function main() {
-  await connectMongo();
-
-  const server = app.listen(env.PORT, () => {
-    console.log(`Server running on http://localhost:${env.PORT}`);
+  // Mongo only holds logs; the API serves without it
+  await connectMongo().catch((err) => logger.error({ err }, "MongoDB connection failed; audit/search logs unavailable"));
+  onChange((type) => {
+    if (type.startsWith("price_list.")) clearPriceListCache();
+    if (type.startsWith("custom_field.")) clearCustomFieldCache();
   });
+  await startChangeListener();
+  // start the queue client now so the first enqueue (and /health/ready) doesn't wait on it
+  void getBoss().catch((err) => logger.error({ err }, "queue failed to start; retried on next use"));
 
-  const shutdown = async () => {
+  const server = createApp().listen(env.PORT, () => logger.info(`API listening on http://localhost:${env.PORT}`));
+
+  const shutdown = async (signal: string) => {
+    logger.info({ signal }, "shutting down");
     server.close();
-    await Promise.allSettled([prisma.$disconnect(), disconnectMongo()]);
+    await Promise.allSettled([stopChangeListener(), stopBoss(), prisma.$disconnect(), disconnectMongo()]);
     process.exit(0);
   };
-
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
 }
 
 main().catch((err) => {
-  console.error(err);
+  logger.fatal({ err }, "API failed to start");
   process.exit(1);
 });

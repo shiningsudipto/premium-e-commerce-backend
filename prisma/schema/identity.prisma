@@ -1,0 +1,164 @@
+enum RoleAudience {
+  STAFF
+  STOREFRONT
+}
+
+enum AdminUserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum TokenAudience {
+  CUSTOMER
+  ADMIN
+}
+
+model Role {
+  id                String          @id @default(cuid())
+  name              String          @unique
+  description       String?
+  audience          RoleAudience
+  permissions       String[]
+  isSystem          Boolean         @default(false)
+  mfaRequired       Boolean         @default(false)
+  sessionTtlMinutes Int?
+  version           Int             @default(0)
+  adminUsers        AdminUserRole[]
+  customers         CustomerRole[]
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+}
+
+model AdminUser {
+  id           String          @id @default(cuid())
+  email        String          @unique
+  name         String?
+  passwordHash String
+  status       AdminUserStatus @default(ACTIVE)
+  // TOTP secret, encrypted at rest (core/crypto.ts)
+  mfaSecret    String?
+  mfaEnabled   Boolean         @default(false)
+  lastLoginAt  DateTime?
+  roles        AdminUserRole[]
+  version      Int             @default(0)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+}
+
+model AdminUserRole {
+  userId String
+  roleId String
+  user   AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role      @relation(fields: [roleId], references: [id])
+
+  @@id([userId, roleId])
+}
+
+model CustomerGroup {
+  id         String      @id @default(cuid())
+  handle     String      @unique
+  name       String
+  customers  Customer[]
+  priceLists PriceList[]
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+}
+
+model Customer {
+  id               String               @id @default(cuid())
+  email            String?              @unique
+  phone            String?              @unique
+  passwordHash     String?
+  firstName        String?
+  lastName         String?
+  groupId          String?
+  group            CustomerGroup?       @relation(fields: [groupId], references: [id])
+  tags             String[]
+  acceptsMarketing Boolean              @default(false)
+  customFields     Json                 @default("{}")
+  roles            CustomerRole[]
+  addresses        Address[]
+  carts            Cart[]
+  orders           Order[]
+  passwordResets   PasswordResetToken[]
+  archivedAt       DateTime?
+  version          Int                  @default(0)
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+}
+
+model CustomerRole {
+  customerId String
+  roleId     String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  // service layer rejects STAFF-audience roles
+  role       Role     @relation(fields: [roleId], references: [id])
+
+  @@id([customerId, roleId])
+}
+
+model Address {
+  id                String   @id @default(cuid())
+  customerId        String
+  customer          Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  label             String?
+  firstName         String
+  lastName          String
+  company           String?
+  line1             String
+  line2             String?
+  city              String
+  region            String?
+  postalCode        String?
+  country           String   @db.Char(2)
+  phone             String?
+  isDefaultShipping Boolean  @default(false)
+  isDefaultBilling  Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([customerId])
+}
+
+// Opaque refresh tokens, stored hashed. Rotation keeps the family; reuse of a
+// rotated token revokes the whole family (spec §3.4).
+model RefreshToken {
+  id           String        @id @default(cuid())
+  tokenHash    String        @unique
+  familyId     String
+  audience     TokenAudience
+  subjectId    String
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  replacedById String?
+  userAgent    String?
+  ip           String?
+  createdAt    DateTime      @default(now())
+
+  @@index([familyId])
+  @@index([audience, subjectId])
+}
+
+model PasswordResetToken {
+  id         String    @id @default(cuid())
+  customerId String
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
+}
+
+model ApiKey {
+  id          String    @id @default(cuid())
+  name        String
+  // first characters of the key, shown in admin to identify it
+  prefix      String
+  keyHash     String    @unique
+  scopes      String[]
+  expiresAt   DateTime?
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+}

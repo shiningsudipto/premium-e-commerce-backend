@@ -1,0 +1,7 @@
+dist
+src/generated
+prisma/migrations
+.agents
+.claude
+.windsurf
+package-lock.json
