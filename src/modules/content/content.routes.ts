@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { handle, handleParam, idParam, seoInput } from "../../contracts/common.js";
+import { handleParam, idParam } from "../../contracts/common.js";
 import { recordAudit } from "../../core/audit.js";
 import { notFound } from "../../core/errors.js";
 import { ApiRouter } from "../../core/http.js";
@@ -18,20 +18,6 @@ const redirect = z.object({
 });
 
 const menu = z.object({ id: z.string(), handle: z.string(), name: z.string(), items: z.unknown(), version: z.number(), updatedAt: z.date() });
-
-const page = z.object({
-  id: z.string(),
-  handle: z.string(),
-  title: z.string(),
-  status: z.enum(["DRAFT", "ACTIVE", "ARCHIVED"]),
-  blocks: z.unknown(),
-  seo: z.unknown(),
-  publishedAt: z.date().nullable(),
-  version: z.number(),
-  updatedAt: z.date(),
-});
-
-const pageInput = z.object({ handle, title: z.string().min(1), blocks: z.array(content.phase1Block).max(100), seo: seoInput });
 
 export const adminContentRouter = new ApiRouter("/v1/admin", "Content")
   .route({
@@ -98,59 +84,6 @@ export const adminContentRouter = new ApiRouter("/v1/admin", "Content")
     body: z.object({ name: z.string().min(1), items: z.array(content.menuItem).max(200), version: z.number().int().optional() }),
     response: menu,
     handler: ({ actor, params, body }) => content.upsertMenu(actor!, params.handle, body),
-  })
-  .route({
-    method: "get",
-    path: "/pages",
-    summary: "List pages",
-    auth: "admin",
-    permission: "content.pages.write",
-    query: cursorQuery,
-    response: pageOf(page),
-    handler: async ({ query }) => toPage(await prisma.page.findMany(pageArgs(query)), query.limit),
-  })
-  .route({
-    method: "get",
-    path: "/pages/:id",
-    summary: "Get a page",
-    auth: "admin",
-    permission: "content.pages.write",
-    params: idParam,
-    response: page,
-    handler: async ({ params }) => (await prisma.page.findUnique({ where: { id: params.id } })) ?? Promise.reject(notFound("Page")),
-  })
-  .route({
-    method: "post",
-    path: "/pages",
-    summary: "Create a page (draft)",
-    auth: "admin",
-    permission: "content.pages.write",
-    body: pageInput,
-    response: page,
-    handler: ({ actor, body }) => content.savePage(actor!, null, body),
-  })
-  .route({
-    method: "put",
-    path: "/pages/:id",
-    summary: "Update a page",
-    auth: "admin",
-    permission: "content.pages.write",
-    params: idParam,
-    body: pageInput.extend({ version: z.number().int() }),
-    response: page,
-    handler: ({ actor, params, body }) => content.savePage(actor!, params.id, body),
-  })
-  .route({
-    method: "post",
-    path: "/pages/:id/status",
-    summary: "Publish, unpublish or archive a page",
-    auth: "admin",
-    permission: "content.pages.write",
-    params: idParam,
-    status: 200,
-    body: z.object({ status: z.enum(["ACTIVE", "DRAFT", "ARCHIVED"]) }),
-    response: page,
-    handler: ({ actor, params, body }) => content.setPageStatus(actor!, params.id, body.status),
   });
 
 export const storeContentRouter = new ApiRouter("/v1/store", "Store content")
@@ -170,15 +103,6 @@ export const storeContentRouter = new ApiRouter("/v1/store", "Store content")
     params: handleParam,
     response: z.object({ handle: z.string(), name: z.string(), items: z.unknown() }),
     handler: async ({ params }) => (await prisma.menu.findUnique({ where: { handle: params.handle } })) ?? Promise.reject(notFound("Menu")),
-  })
-  .route({
-    method: "get",
-    path: "/pages/:handle",
-    summary: "A published page with its block tree and SEO fields",
-    auth: "public",
-    params: handleParam,
-    response: z.object({ handle: z.string(), title: z.string(), blocks: z.unknown(), seo: z.unknown(), publishedAt: z.date().nullable(), updatedAt: z.date() }),
-    handler: async ({ params }) => (await prisma.page.findFirst({ where: { handle: params.handle, status: "ACTIVE" } })) ?? Promise.reject(notFound("Page")),
   })
   .route({
     method: "get",

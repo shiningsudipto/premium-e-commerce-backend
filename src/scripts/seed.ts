@@ -126,6 +126,37 @@ const templates: Array<{ key: string; subject: string; html: string; text: strin
     html: wrap("<p>We've refunded {{money amountMinor currency}} for order {{orderNumber}}.</p>"),
     text: "We've refunded {{money amountMinor currency}} for order {{orderNumber}}.",
   },
+  // Phase 2
+  {
+    key: "cart.abandoned",
+    subject: "You left something in your cart",
+    html: wrap('<p>You have {{itemCount}} item(s) waiting.</p><p><a href="{{recoverUrl}}">Return to your cart</a></p>'),
+    text: "You have {{itemCount}} item(s) waiting: {{recoverUrl}}",
+  },
+  {
+    key: "checkout.abandoned",
+    subject: "Finish your order",
+    html: wrap('<p>You were almost done. <a href="{{recoverUrl}}">Pick up where you left off</a>.</p>'),
+    text: "You were almost done. Pick up where you left off: {{recoverUrl}}",
+  },
+  {
+    key: "affiliate.approved",
+    subject: "Welcome to the {{storeName}} affiliate program",
+    html: wrap('<p>Hi {{firstName}}, your application was approved. <a href="{{dashboardUrl}}">Open your affiliate dashboard</a> to get your links.</p>'),
+    text: "Hi {{firstName}}, your application was approved. Your dashboard: {{dashboardUrl}}",
+  },
+  {
+    key: "affiliate.rejected",
+    subject: "Your affiliate application",
+    html: wrap("<p>Hi {{firstName}}, we can't accept your application right now.{{#if reason}} {{reason}}{{/if}}</p>"),
+    text: "Hi {{firstName}}, we can't accept your application right now.{{#if reason}} {{reason}}{{/if}}",
+  },
+  {
+    key: "review.request",
+    subject: "How did we do?",
+    html: wrap('<p>Tell other shoppers what you think:</p><ul>{{#each products}}<li><a href="{{reviewUrl}}">{{title}}</a></li>{{/each}}</ul>'),
+    text: "Tell other shoppers what you think:\n{{#each products}}{{title}}: {{reviewUrl}}\n{{/each}}",
+  },
 ];
 
 async function notificationTemplates() {
@@ -261,6 +292,79 @@ async function catalog(priceListId: string) {
   });
 }
 
+// Phase 2: affiliate tiers + default commission, application fields, a theme, a promotion.
+async function growth() {
+  // D20: casual referrers join instantly and earn store credit; partners are approved by hand and paid in cash
+  if (!(await prisma.affiliateTier.count())) {
+    await prisma.affiliateTier.createMany({
+      data: [
+        { handle: "partner", name: "Partner", rewardType: "CASH", autoApprove: false, isDefault: true, position: 0 },
+        { handle: "friend", name: "Friend referral", rewardType: "STORE_CREDIT", autoApprove: true, position: 1 },
+      ],
+    });
+  }
+  if (!(await prisma.affiliateCommissionRule.count())) {
+    await prisma.affiliateCommissionRule.create({ data: { scope: "program", scopeId: "", rule: { type: "percent", percent: 10, appliesTo: "all" } } });
+  }
+  for (const [i, f] of [
+    { key: "website", label: "Website or social profile", type: "url", required: true },
+    { key: "audience_size", label: "Audience size", type: "number", required: false },
+    { key: "promotion_methods", label: "How will you promote us?", type: "text", required: false },
+  ].entries()) {
+    await prisma.customFieldDefinition.upsert({
+      where: { entityType_key: { entityType: "AFFILIATE", key: f.key } },
+      create: { entityType: "AFFILIATE", ...f, position: i },
+      update: {},
+    });
+  }
+
+  if (!(await prisma.theme.count())) {
+    const theme = await prisma.theme.create({
+      data: {
+        handle: "default",
+        name: "Default",
+        tokens: {
+          colors: {
+            background: "#ffffff",
+            foreground: "#171717",
+            primary: "#1f3a2e",
+            primaryForeground: "#ffffff",
+            secondary: "#f2ede4",
+            secondaryForeground: "#1f3a2e",
+            muted: "#f5f5f4",
+            mutedForeground: "#57534e",
+            accent: "#b45309",
+            accentForeground: "#ffffff",
+            border: "#e7e5e4",
+            destructive: "#b91c1c",
+          },
+          dark: { colors: { background: "#0c0a09", foreground: "#fafaf9", muted: "#1c1917", mutedForeground: "#a8a29e", border: "#292524" } },
+          typography: { fontBody: "Inter, system-ui, sans-serif", fontHeading: "Fraunces, Georgia, serif", baseSizePx: 16, scale: 1.25 },
+          radius: { sm: 4, md: 8, lg: 16 },
+          spacing: { unitPx: 4 },
+          shadows: { card: "0 1px 2px rgb(0 0 0 / 0.06)" },
+          buttons: { radius: "md", uppercase: false },
+        },
+      },
+    });
+    await prisma.channel.updateMany({ where: { handle: "web", activeThemeId: null }, data: { activeThemeId: theme.id } });
+  }
+
+  if (!(await prisma.promotion.count())) {
+    await prisma.promotion.create({
+      data: {
+        name: "Welcome 10% off first order",
+        type: "CODE",
+        status: "ACTIVE",
+        conditions: { type: "customer", firstOrder: true },
+        actions: [{ type: "percent_off", percent: 10, target: "order", filter: {} }],
+        perCustomerLimit: 1,
+        codes: { create: { code: "WELCOME10" } },
+      },
+    });
+  }
+}
+
 async function main() {
   await roles();
   const created = await owner();
@@ -269,6 +373,7 @@ async function main() {
   await notificationTemplates();
   await shippingAndTax();
   await catalog(priceList.id);
+  await growth();
   console.log("Seed complete.");
   if (created) console.log(`Owner account: ${created.email} / ${created.password}  (MFA enrollment is required at first sign-in)`);
 }

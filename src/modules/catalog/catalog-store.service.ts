@@ -375,6 +375,7 @@ export async function productByHandle(handle: string, ctx: RequestContext, actor
           : { availableForSale: false, stock: "unavailable" }),
       };
     }),
+    rating: { average: p.ratingAverage, count: p.ratingCount },
     updatedAt: p.updatedAt,
   };
 }

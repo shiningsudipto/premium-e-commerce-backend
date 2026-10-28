@@ -36,6 +36,7 @@ enum PriceListStatus {
 }
 
 enum CustomFieldEntity {
+  AFFILIATE
   PRODUCT
   VARIANT
   CATEGORY
@@ -117,6 +118,11 @@ model Product {
   searchVector      Unsupported("tsvector")? @default(dbgenerated("(setweight(to_tsvector('simple'::regconfig, COALESCE(title, ''::text)), 'A'::\"char\") || setweight(to_tsvector('simple'::regconfig, COALESCE(\"searchText\", ''::text)), 'B'::\"char\"))"))
   publishAt         DateTime?
   publishedAt       DateTime?
+  // denormalized from approved reviews
+  ratingAverage     Float?
+  ratingCount       Int                      @default(0)
+  reviews           Review[]
+  questions         Question[]
   archivedAt        DateTime?
   version           Int                      @default(0)
   variants          Variant[]

@@ -443,3 +443,105 @@ export async function publishDueProducts() {
   }
   return due.length;
 }
+
+// ── Import (spec §6.2) ───────────────────────────────────────────────────────
+
+export type ImportedVariant = {
+  sku: string;
+  optionValues: Record<string, string>;
+  priceMinor?: number;
+  compareAtMinor?: number | null;
+  costMinor?: number | null;
+  weightGrams?: number | null;
+  barcode?: string | null;
+  // absolute on-hand count at the default location
+  stock?: number;
+};
+
+export type ImportedProduct = {
+  handle: string;
+  title: string;
+  description?: string;
+  vendor?: string | null;
+  tags?: string[];
+  status?: "DRAFT" | "ACTIVE";
+  options: ProductOption[];
+  categoryIds?: string[];
+  variants: ImportedVariant[];
+};
+
+// Upserts one product by handle and its variants by SKU. Prices go to `priceListId`; stock
+// is set as a cycle count so the ledger shows the import.
+export async function importProduct(actor: Actor, p: ImportedProduct, priceListId: string) {
+  return prisma.$transaction(
+    async (tx) => {
+      const existing = await tx.product.findUnique({ where: { handle: p.handle }, include: { variants: true } });
+      const description = p.description ? ({ type: "text", text: p.description } as Prisma.InputJsonValue) : undefined;
+      const product = existing
+        ? await tx.product.update({
+            where: { id: existing.id },
+            data: { title: p.title, description, vendor: p.vendor, tags: p.tags, options: p.options as Prisma.InputJsonValue, version: { increment: 1 } },
+          })
+        : await tx.product.create({
+            data: { handle: p.handle, title: p.title, description, vendor: p.vendor, tags: p.tags ?? [], options: p.options as Prisma.InputJsonValue },
+          });
+      if (p.categoryIds) await setRelations(tx, product.id, { categoryIds: p.categoryIds });
+
+      let created = 0;
+      let updated = 0;
+      for (const [i, v] of p.variants.entries()) {
+        const prices =
+          v.priceMinor !== undefined ? [{ priceListId, amountMinor: v.priceMinor, compareAtMinor: v.compareAtMinor ?? null, minQty: 1 }] : undefined;
+        const current = existing?.variants.find((x) => x.sku === v.sku);
+        if (!current) {
+          await createVariantRow(tx, actor, product.id, p.options, {
+            sku: v.sku,
+            optionValues: v.optionValues,
+            costMinor: v.costMinor,
+            weightGrams: v.weightGrams,
+            barcode: v.barcode,
+            position: i,
+            prices,
+            initialStock: v.stock,
+          });
+          created++;
+          continue;
+        }
+        validateVariantOptions(p.options, v.optionValues);
+        await tx.variant.update({
+          where: { id: current.id },
+          data: {
+            optionValues: v.optionValues,
+            title: variantTitle({ optionValues: v.optionValues }),
+            costMinor: v.costMinor,
+            weightGrams: v.weightGrams,
+            barcode: v.barcode,
+            archivedAt: null,
+            version: { increment: 1 },
+          },
+        });
+        if (prices) await setVariantPrices(actor, current.id, prices, tx);
+        if (v.stock !== undefined) {
+          const level = await tx.inventoryLevel.findFirst({ where: { variantId: current.id }, orderBy: { updatedAt: "desc" } });
+          const delta = v.stock - (level?.onHand ?? 0);
+          if (delta !== 0) await adjust(tx, actor, { variantId: current.id, delta, reason: "CYCLE_COUNT", note: "Import" });
+        }
+        updated++;
+      }
+      await assertUniqueCombinations(tx, product.id);
+      if (p.status === "ACTIVE" && product.status !== "ACTIVE") {
+        await tx.product.update({ where: { id: product.id }, data: { status: "ACTIVE", publishedAt: product.publishedAt ?? new Date() } });
+      }
+      await refreshSearchText(tx, product.id);
+      await recordAudit(tx, actor, {
+        action: "product.imported",
+        entityType: "Product",
+        entityId: product.id,
+        after: { handle: p.handle, variantsCreated: created, variantsUpdated: updated },
+      });
+      await writeEvent(tx, existing ? "product.updated" : "product.created", { productId: product.id, handle: product.handle }, actor);
+      return { created: !existing, variantsCreated: created, variantsUpdated: updated };
+    },
+    { timeout: 60_000 },
+  );
+}

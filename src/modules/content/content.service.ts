@@ -8,11 +8,6 @@ import { prisma } from "../../lib/prisma.js";
 
 type Tx = Prisma.TransactionClient;
 
-function taken(err: unknown, what: string): never {
-  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") throw new DomainError("ALREADY_EXISTS", `${what} already exists`);
-  throw err;
-}
-
 // ── Redirects (spec §9.5) ────────────────────────────────────────────────────
 
 export const pathSchema = z.string().regex(/^\/[^\s?#]*$/, "must be a path starting with /");
@@ -77,76 +72,6 @@ export async function upsertMenu(actor: Actor, handle: string, input: { name: st
   });
 }
 
-// ── Pages (Phase 1: one block tree, publish = status ACTIVE) ─────────────────
-
-export const phase1Block = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("hero"),
-    props: z.object({
-      heading: z.string(),
-      subheading: z.string().optional(),
-      imageMediaId: z.string().optional(),
-      ctaLabel: z.string().optional(),
-      ctaHref: z.string().optional(),
-    }),
-  }),
-  z.object({ type: z.literal("rich_text"), props: z.object({ document: z.unknown() }) }),
-  z.object({
-    type: z.literal("product_grid"),
-    props: z.object({
-      title: z.string().optional(),
-      source: z.enum(["collection", "category", "products"]),
-      ref: z.string().optional(),
-      productIds: z.array(z.string()).optional(),
-      limit: z.number().int().min(1).max(48).default(8),
-    }),
-  }),
-]);
-
-export type PageInput = {
-  handle: string;
-  title: string;
-  blocks: z.infer<typeof phase1Block>[];
-  seo?: Record<string, unknown>;
-  version?: number;
-};
-
-export async function savePage(actor: Actor, id: string | null, input: PageInput) {
-  return prisma.$transaction(async (tx) => {
-    const before = id ? await tx.page.findUnique({ where: { id } }) : null;
-    if (id && !before) throw notFound("Page");
-    if (before && input.version !== undefined && before.version !== input.version) throw new DomainError("VERSION_CONFLICT", "Page was changed; reload");
-    const data = {
-      handle: input.handle,
-      title: input.title,
-      blocks: input.blocks as unknown as Prisma.InputJsonValue,
-      seo: (input.seo ?? {}) as Prisma.InputJsonValue,
-    };
-    const saved = await (before ? tx.page.update({ where: { id: before.id }, data: { ...data, version: { increment: 1 } } }) : tx.page.create({ data })).catch(
-      (e) => taken(e, "Page handle"),
-    );
-    if (before) await redirectOnHandleChange(tx, actor, "/pages", before.handle, saved.handle);
-    await recordAudit(tx, actor, { action: before ? "page.updated" : "page.created", entityType: "Page", entityId: saved.id, before, after: saved });
-    if (saved.status === "ACTIVE") await writeEvent(tx, "page.published", { pageId: saved.id, handle: saved.handle }, actor);
-    return saved;
-  });
-}
-
-export async function setPageStatus(actor: Actor, id: string, status: "ACTIVE" | "DRAFT" | "ARCHIVED") {
-  return prisma.$transaction(async (tx) => {
-    const before = await tx.page.findUnique({ where: { id } });
-    if (!before) throw notFound("Page");
-    const saved = await tx.page.update({
-      where: { id },
-      data: { status, publishedAt: status === "ACTIVE" ? new Date() : before.publishedAt, version: { increment: 1 } },
-    });
-    await recordAudit(tx, actor, { action: `page.${status.toLowerCase()}`, entityType: "Page", entityId: id, before, after: saved });
-    // unpublishing also needs the storefront cache cleared, so it uses the same event
-    await writeEvent(tx, "page.published", { pageId: id, handle: saved.handle, status }, actor);
-    return saved;
-  });
-}
-
 // ── Sitemap data (spec §9.5) ─────────────────────────────────────────────────
 
 export async function sitemapEntries(kind: "products" | "categories" | "collections" | "pages", cursor: string | undefined, limit: number) {
@@ -164,7 +89,7 @@ export async function sitemapEntries(kind: "products" | "categories" | "collecti
         ? await prisma.category.findMany({ ...page, select, where: { archivedAt: null } })
         : kind === "collections"
           ? await prisma.collection.findMany({ ...page, select, where: { archivedAt: null, isPublished: true } })
-          : await prisma.page.findMany({ ...page, select, where: { status: "ACTIVE" } });
+          : await prisma.page.findMany({ ...page, select, where: { status: "ACTIVE", kind: "PAGE" } });
   const items = rows.slice(0, limit);
   return {
     items: items.map((r) => ({ handle: r.handle, updatedAt: r.updatedAt })),

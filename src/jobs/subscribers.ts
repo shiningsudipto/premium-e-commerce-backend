@@ -1,10 +1,15 @@
 import { env } from "../config/env.js";
+import { settings } from "../contracts/settings.js";
 import { diff } from "../core/audit.js";
+import { isEnabled } from "../core/flags.js";
 import { formatMoney } from "../core/money.js";
 import type { DomainEvent } from "../core/outbox.js";
+import { enqueue, queueNames } from "../core/queue.js";
+import { signToken } from "../core/tokens.js";
 import { prisma } from "../lib/prisma.js";
 import { mongoReady } from "../mongo/connection.js";
 import { AuditLogModel } from "../mongo/models.js";
+import { createEarningsForOrder, reverseForOrder, startHoldForOrder } from "../modules/affiliates/affiliates.service.js";
 import { sendTemplatedEmail } from "../modules/notifications/notifications.service.js";
 import { formatOrderNumber } from "../modules/orders/orders.service.js";
 import { manualPaymentProvider } from "../adapters/payment-manual.js";
@@ -87,7 +92,15 @@ export async function tagsFor(event: DomainEvent): Promise<string[]> {
     case "price_list.updated":
       return ["products"];
     case "page.published":
-      return [`page:${d.handle}`, "sitemap"];
+      return d.kind === "SECTION" ? [`section:${d.handle}`] : [`page:${d.handle}`, "sitemap"];
+    case "theme.activated":
+      return ["theme"];
+    case "review.approved":
+    case "review.rejected":
+    case "question.approved": {
+      const p = await prisma.product.findUnique({ where: { id: d.productId! }, select: { handle: true } });
+      return p ? [`product:${d.productId}`, `product:handle:${p.handle}`] : [];
+    }
     case "menu.updated":
       return [`menu:${d.handle}`];
     case "redirect.updated":
@@ -114,6 +127,10 @@ const revalidateTypes = new Set([
   "price_list.created",
   "price_list.updated",
   "page.published",
+  "theme.activated",
+  "review.approved",
+  "review.rejected",
+  "question.approved",
   "menu.updated",
   "redirect.updated",
   "setting.updated",
@@ -201,7 +218,95 @@ const customerEmails: Subscriber = {
   },
 };
 
-export const subscribers: Subscriber[] = [auditToMongo, revalidateStorefront, customerEmails];
+// ── Affiliate ledger (spec §7.6) ─────────────────────────────────────────────
+
+const affiliateEarnings: Subscriber = {
+  name: "affiliate-earnings",
+  events: ["order.paid", "order.delivered", "order.cancelled", "payment.refunded", "return.completed"],
+  async handle(event) {
+    const d = data<{ orderId: string; refundId?: string; returnId?: string }>(event);
+    switch (event.type) {
+      case "order.paid":
+        await createEarningsForOrder(d.orderId);
+        return;
+      case "order.delivered":
+        await startHoldForOrder(d.orderId);
+        return;
+      case "order.cancelled":
+        await reverseForOrder(d.orderId, { kind: "cancel" });
+        return;
+      case "payment.refunded":
+        if (d.refundId) await reverseForOrder(d.orderId, { kind: "refund", refundId: d.refundId });
+        return;
+      case "return.completed": {
+        // refunds are handled by payment.refunded; store credit and exchanges reverse here
+        const r = await prisma.returnRequest.findUnique({ where: { id: d.returnId! }, include: { lines: true } });
+        if (!r || r.resolution === "REFUND") return;
+        const lines = r.lines.filter((l) => (l.acceptedQuantity ?? 0) > 0).map((l) => ({ orderLineId: l.orderLineId, quantity: l.acceptedQuantity! }));
+        if (lines.length) await reverseForOrder(r.orderId, { kind: "lines", lines });
+      }
+    }
+  },
+};
+
+// ── Lifecycle emails: abandoned carts, affiliate decisions, review requests ───
+
+const lifecycleEmails: Subscriber = {
+  name: "lifecycle-emails",
+  events: ["cart.abandoned", "checkout.abandoned", "affiliate.approved", "affiliate.rejected", "order.delivered"],
+  async handle(event) {
+    if (event.type === "cart.abandoned" || event.type === "checkout.abandoned") {
+      const d = data<{ cartId: string; email?: string }>(event);
+      const cart = await prisma.cart.findUnique({ where: { id: d.cartId }, include: { lines: true } });
+      if (!cart || cart.status !== "ACTIVE" || !d.email) return;
+      // the recovery link is a capability, so it's signed here and never stored
+      const token = await signToken({ sub: cart.id, aud: "cart-recovery" }, 7 * 86400);
+      await sendTemplatedEmail({
+        templateKey: event.type,
+        to: d.email,
+        locale: cart.locale,
+        data: { recoverUrl: `${env.STOREFRONT_URL}/cart/recover?token=${token}`, itemCount: cart.lines.reduce((s, l) => s + l.quantity, 0) },
+      });
+      return;
+    }
+    if (event.type === "affiliate.approved" || event.type === "affiliate.rejected") {
+      const d = data<{ customerId: string; reason?: string }>(event);
+      const c = await prisma.customer.findUnique({ where: { id: d.customerId }, select: { email: true, firstName: true } });
+      if (c?.email) {
+        await sendTemplatedEmail({
+          templateKey: event.type,
+          to: c.email,
+          locale: null,
+          data: { firstName: c.firstName, reason: d.reason, dashboardUrl: `${env.STOREFRONT_URL}/affiliate` },
+        });
+      }
+      return;
+    }
+    // order.delivered → ask for a review later (flag `reviews`)
+    const days = await settings.get("reviews.request_delay_days");
+    if (days > 0 && (await isEnabled("reviews"))) {
+      await enqueue(queueNames.reviewRequest, { orderId: data<{ orderId: string }>(event).orderId }, { startAfter: new Date(Date.now() + days * 86400_000) });
+    }
+  },
+};
+
+export async function sendReviewRequest(orderId: string) {
+  const order = await prisma.order.findUnique({ where: { id: orderId }, include: { lines: true } });
+  if (!order || order.status === "CANCELLED" || !order.customerId) return;
+  const productIds = [...new Set(order.lines.map((l) => l.productId))];
+  const reviewed = await prisma.review.findMany({ where: { customerId: order.customerId, productId: { in: productIds } }, select: { productId: true } });
+  const pending = productIds.filter((id) => !reviewed.some((r) => r.productId === id));
+  if (!pending.length) return;
+  const products = await prisma.product.findMany({ where: { id: { in: pending } }, select: { handle: true, title: true } });
+  await sendTemplatedEmail({
+    templateKey: "review.request",
+    to: order.email,
+    locale: order.locale,
+    data: { products: products.map((p) => ({ title: p.title, reviewUrl: `${env.STOREFRONT_URL}/products/${p.handle}#reviews` })) },
+  });
+}
+
+export const subscribers: Subscriber[] = [auditToMongo, revalidateStorefront, customerEmails, affiliateEarnings, lifecycleEmails];
 
 export function subscribersFor(type: string): Subscriber[] {
   return subscribers.filter((s) => (typeof s.events === "function" ? s.events(type) : s.events.includes(type)));

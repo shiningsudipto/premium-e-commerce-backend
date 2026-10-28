@@ -5,7 +5,13 @@ import { prisma } from "./lib/prisma.js";
 import { connectMongo, disconnectMongo, mongoReady } from "./mongo/connection.js";
 import { SearchLogModel } from "./mongo/models.js";
 import { startDispatcher } from "./jobs/dispatcher.js";
-import { subscriberQueue, subscribers } from "./jobs/subscribers.js";
+import { sendReviewRequest, subscriberQueue, subscribers } from "./jobs/subscribers.js";
+import { approveDueEarnings, processClick } from "./modules/affiliates/affiliates.service.js";
+import { detectAbandonedCarts } from "./modules/cart/cart.service.js";
+import { publishDuePages } from "./modules/content/pages.service.js";
+import { processDueDeletions } from "./modules/customers/privacy.service.js";
+import { runJob } from "./modules/data-jobs/data-jobs.service.js";
+import { refreshAllSegments } from "./modules/segments/segments.service.js";
 import { publishDueProducts } from "./modules/catalog/product.service.js";
 import { sendTemplatedEmail } from "./modules/notifications/notifications.service.js";
 import { expirePendingOrders } from "./modules/orders/orders.service.js";
@@ -61,7 +67,36 @@ async function main() {
     ]);
   });
 
+  // Phase 2 jobs
+  await boss.work<Parameters<typeof processClick>[0]>(queueNames.affiliateClick, async (jobs) => {
+    for (const job of jobs) await processClick(job.data);
+  });
+  const scheduled: Array<[string, () => Promise<number>, string]> = [
+    [queueNames.affiliateApprove, approveDueEarnings, "affiliate earnings approved"],
+    [queueNames.publishPages, publishDuePages, "scheduled pages published"],
+    [queueNames.abandonedCarts, detectAbandonedCarts, "abandoned carts found"],
+    [queueNames.segmentRefresh, refreshAllSegments, "segments refreshed"],
+    [queueNames.privacyDeletion, processDueDeletions, "accounts anonymized"],
+  ];
+  for (const [queue, run, label] of scheduled) {
+    await boss.work(queue, async () => {
+      const n = await run();
+      if (n) logger.info({ n }, label);
+    });
+  }
+  await boss.work<{ orderId: string }>(queueNames.reviewRequest, async (jobs) => {
+    for (const job of jobs) await sendReviewRequest(job.data.orderId);
+  });
+  await boss.work<{ jobId: string }>(queueNames.dataJob, async (jobs) => {
+    for (const job of jobs) await runJob(job.data.jobId);
+  });
+
   await boss.schedule(queueNames.publishScheduled, "* * * * *");
+  await boss.schedule(queueNames.publishPages, "* * * * *");
+  await boss.schedule(queueNames.affiliateApprove, "7 * * * *");
+  await boss.schedule(queueNames.abandonedCarts, "*/15 * * * *");
+  await boss.schedule(queueNames.segmentRefresh, "37 * * * *");
+  await boss.schedule(queueNames.privacyDeletion, "23 3 * * *");
   await boss.schedule(queueNames.expirePendingOrders, "*/5 * * * *");
   await boss.schedule(queueNames.cleanup, "17 * * * *");
 

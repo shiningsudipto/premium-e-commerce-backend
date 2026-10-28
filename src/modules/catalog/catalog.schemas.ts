@@ -173,6 +173,7 @@ export const storeProduct = z.object({
   id: z.string(),
   handle: z.string(),
   title: z.string(),
+  rating: z.object({ average: z.number().nullable(), count: z.number() }),
   description: z.unknown(),
   vendor: z.string().nullable(),
   tags: z.array(z.string()),

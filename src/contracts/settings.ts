@@ -92,6 +92,172 @@ export const settingsRegistry = defineSettings({
     permission: "notifications.templates.write",
     description: "Sender name on customer emails.",
   },
+
+  // ── Promotions (spec §8) ──
+  "promotions.evaluation_order": {
+    // D5: fixed layers (automatic before code) or one priority list
+    schema: z.enum(["layers", "priority"]),
+    default: "layers",
+    scopes: ["global"],
+    permission: "promotions.write",
+    description: "layers: automatic promotions run before code promotions, each by priority. priority: one list ordered by priority only.",
+  },
+  "promotions.max_codes_per_cart": {
+    schema: z.number().int().min(1).max(10),
+    default: 1,
+    scopes: ["global", "market"],
+    permission: "promotions.write",
+    description: "How many promotion codes a shopper can enter on one cart.",
+  },
+
+  // ── Cart recovery ──
+  "cart.abandoned_after_minutes": {
+    schema: z.number().int().min(15),
+    default: 60,
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Minutes of inactivity before a cart with an email counts as abandoned.",
+  },
+  "cart.abandoned_emails_enabled": {
+    schema: z.boolean(),
+    default: true,
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Send abandoned-cart and abandoned-checkout emails (only to shoppers who accepted marketing).",
+  },
+
+  // ── Reviews & Q&A ──
+  "reviews.auto_approve": {
+    // D8
+    schema: z.boolean(),
+    default: false,
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Publish reviews without moderation.",
+  },
+  "reviews.require_purchase": {
+    schema: z.boolean(),
+    default: false,
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Only customers who bought the product can review it.",
+  },
+  "reviews.request_delay_days": {
+    schema: z.number().int().min(0).max(90),
+    default: 7,
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Days after delivery to email a review request (0 disables).",
+  },
+
+  // ── Returns (spec §6.5) ──
+  "returns.window_days": {
+    schema: z.number().int().min(0),
+    default: 30,
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Days after delivery (or fulfillment) a return can be requested.",
+  },
+  "returns.auto_approve": {
+    schema: z.boolean(),
+    default: false,
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Approve eligible return requests automatically.",
+  },
+  "returns.final_sale_tag": {
+    schema: z.string().min(1),
+    default: "final-sale",
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Products with this tag can't be returned.",
+  },
+  "returns.store_credit_bonus_percent": {
+    // D7
+    schema: z.number().min(0).max(100),
+    default: 0,
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Extra store credit (percent) when a shopper picks store credit instead of a refund.",
+  },
+
+  // ── Privacy ──
+  "privacy.deletion_grace_days": {
+    // D9
+    schema: z.number().int().min(0).max(90),
+    default: 14,
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Days between an account deletion request and anonymization; the customer can cancel meanwhile.",
+  },
+
+  // ── Affiliates (spec §7.9; D20–D23) ──
+  "affiliate.terms_version": {
+    schema: z.string().min(1),
+    default: "2026-10",
+    scopes: ["global"],
+    permission: "affiliates.manage",
+    description: "Current affiliate terms version. Changing it makes every affiliate accept the terms again.",
+  },
+  "affiliate.cookie_days": {
+    schema: z.number().int().min(1).max(365),
+    default: 30,
+    scopes: ["global"],
+    permission: "affiliates.commission.write",
+    description: "How long after a click an order can still be attributed.",
+  },
+  "affiliate.attribution_model": {
+    // D21
+    schema: z.enum(["last_click", "first_click"]),
+    default: "last_click",
+    scopes: ["global"],
+    permission: "affiliates.commission.write",
+    description: "Which referral wins when a shopper clicked several affiliates' links.",
+  },
+  "affiliate.new_customers_only": {
+    schema: z.boolean(),
+    default: false,
+    scopes: ["global"],
+    permission: "affiliates.commission.write",
+    description: "Only attribute orders from shoppers with no earlier orders.",
+  },
+  "affiliate.hold_days": {
+    schema: z.number().int().min(0).max(365),
+    default: 14,
+    scopes: ["global"],
+    permission: "affiliates.commission.write",
+    description: "Days an earning stays pending before it is approved.",
+  },
+  "affiliate.hold_starts_at": {
+    // D22
+    schema: z.enum(["paid", "delivered"]),
+    default: "delivered",
+    scopes: ["global"],
+    permission: "affiliates.commission.write",
+    description: "When the hold period starts.",
+  },
+  "affiliate.commission_basis_excludes": {
+    // D23
+    schema: z.array(z.enum(["tax", "shipping", "discounts"])),
+    default: ["tax", "shipping"],
+    scopes: ["global"],
+    permission: "affiliates.commission.write",
+    description: "What is taken out of the line amount before commission is calculated.",
+  },
+  "affiliate.payout_min_minor": {
+    schema: z.number().int().min(0),
+    default: 0,
+    scopes: ["global"],
+    permission: "affiliates.commission.write",
+    description: "Smallest approved balance that can be paid out (minor units).",
+  },
+  "affiliate.suspended_pending_earnings": {
+    schema: z.enum(["hold", "forfeit"]),
+    default: "hold",
+    scopes: ["global"],
+    permission: "affiliates.manage",
+    description: "What happens to a suspended affiliate's pending earnings.",
+  },
 });
 
 export const settings = createSettings(settingsRegistry);

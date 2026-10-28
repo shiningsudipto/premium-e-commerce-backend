@@ -4,13 +4,14 @@ import { DomainError } from "./errors.js";
 
 // Audiences share the token format but never a secret: customer and guest tokens use
 // CUSTOMER_JWT_SECRET, admin and MFA-challenge tokens use ADMIN_JWT_SECRET (spec §3.4).
-export type TokenAudience = "store" | "guest" | "admin" | "admin-mfa";
+// "cart-recovery": abandoned-cart email links; "preview": shareable page/theme previews (signed by staff)
+export type TokenAudience = "store" | "guest" | "admin" | "admin-mfa" | "cart-recovery" | "preview";
 
 const customerKey = new TextEncoder().encode(env.CUSTOMER_JWT_SECRET);
 const adminKey = new TextEncoder().encode(env.ADMIN_JWT_SECRET);
 const ISSUER = "premium-ec";
 
-const keyFor = (aud: TokenAudience) => (aud === "admin" || aud === "admin-mfa" ? adminKey : customerKey);
+const keyFor = (aud: TokenAudience) => (aud === "admin" || aud === "admin-mfa" || aud === "preview" ? adminKey : customerKey);
 
 export type TokenClaims = { sub: string; aud: TokenAudience; roles?: string[]; sid?: string; imp?: string };
 

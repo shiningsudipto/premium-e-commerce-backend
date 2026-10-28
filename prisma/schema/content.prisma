@@ -32,18 +32,29 @@ model Menu {
 }
 
 // Phase 1: a single block tree per page. Phase 2 adds PageVersion for draft/preview/rollback.
+enum PageKind {
+  PAGE
+  // global section reused across pages (header promo, footer)
+  SECTION
+}
+
 model Page {
-  id          String     @id @default(cuid())
-  handle      String     @unique
-  title       String
-  status      PageStatus @default(DRAFT)
+  id                 String        @id @default(cuid())
+  handle             String        @unique
+  title              String
+  status             PageStatus    @default(DRAFT)
   // [{ type: "hero" | "rich_text" | "product_grid", props: {...} }]
-  blocks      Json       @default("[]")
-  seo         Json       @default("{}")
-  publishedAt DateTime?
-  version     Int        @default(0)
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  blocks             Json          @default("[]")
+  seo                Json          @default("{}")
+  publishedAt        DateTime?
+  kind               PageKind      @default(PAGE)
+  // scheduled publish of the current draft
+  publishAt          DateTime?
+  publishedVersionId String?
+  versions           PageVersion[]
+  version            Int           @default(0)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
 }
 
 model NotificationTemplate {

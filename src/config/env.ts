@@ -54,6 +54,7 @@ const envSchema = z.object({
 
   AUDIT_RETENTION_DAYS: z.coerce.number().default(365),
   SEARCH_LOG_RETENTION_DAYS: z.coerce.number().default(90),
+  AFFILIATE_CLICK_RETENTION_DAYS: z.coerce.number().default(180),
   // disable the Postgres-backed rate limiter (e.g. in tests)
   RATE_LIMIT_ENABLED: z.stringbool().default(true),
 });

@@ -41,6 +41,8 @@ export function createApp() {
       exposedHeaders: ["x-request-id", "ratelimit", "ratelimit-policy"],
     }),
   );
+  // product imports carry the file in the body (up to 8 MB); everything else keeps the small limit
+  app.use("/v1/admin/imports", express.json({ limit: "9mb" }));
   app.use(
     express.json({
       limit: env.BODY_LIMIT,

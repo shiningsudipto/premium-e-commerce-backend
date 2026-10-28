@@ -13,6 +13,14 @@ export const queueNames = {
   publishScheduled: "catalog.publish-scheduled",
   expirePendingOrders: "orders.expire-pending",
   cleanup: "maintenance.cleanup",
+  affiliateClick: "affiliate.click",
+  affiliateApprove: "affiliate.approve-earnings",
+  publishPages: "content.publish-scheduled",
+  abandonedCarts: "cart.detect-abandoned",
+  segmentRefresh: "customers.refresh-segments",
+  reviewRequest: "reviews.request",
+  privacyDeletion: "customers.process-deletions",
+  dataJob: "data.run-job",
 } as const;
 
 let boss: PgBoss | undefined;

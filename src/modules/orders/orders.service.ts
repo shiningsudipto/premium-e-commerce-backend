@@ -6,7 +6,7 @@ import { writeEvent } from "../../core/outbox.js";
 import { pageArgs, toPage, type CursorQuery } from "../../core/pagination.js";
 import { Prisma, type Order, type OrderLine, type OrderStatus, type Payment } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
-import { commitFulfilled, release, adjust } from "../inventory/inventory.service.js";
+import { adjust, commitFulfilled, release, reserve } from "../inventory/inventory.service.js";
 import { defaultLocationId } from "../markets/markets.service.js";
 import { movePayment, paymentProvider, recordTransaction } from "../payments/payments.service.js";
 import { fulfillmentStates, orderStates } from "./order.states.js";
@@ -38,7 +38,12 @@ export async function addOrderEvent(tx: Tx, orderId: string, w: Who, type: strin
 // the order timeline and written to the outbox.
 async function moveOrder(tx: Tx, w: Who, order: Order, to: OrderStatus, extra: Prisma.OrderUpdateManyMutationInput = {}, data: Record<string, unknown> = {}) {
   orderStates.assert(order.status, to);
-  const res = await tx.order.updateMany({ where: { id: order.id, version: order.version }, data: { ...extra, status: to, version: { increment: 1 } } });
+  // deliveredAt starts the return window and the affiliate hold period
+  const stamp = to === "DELIVERED" ? { deliveredAt: new Date() } : {};
+  const res = await tx.order.updateMany({
+    where: { id: order.id, version: order.version },
+    data: { ...extra, ...stamp, status: to, version: { increment: 1 } },
+  });
   if (res.count === 0) throw new DomainError("VERSION_CONFLICT", "Order changed concurrently; reload and retry");
   await addOrderEvent(tx, order.id, w, "status_changed", `${order.status} → ${to}`, { from: order.status, to, ...data });
   await writeEvent(tx, statusEvent[to] ?? "order.status_changed", { orderId: order.id, number: order.number, from: order.status, to, ...data }, w);
@@ -187,14 +192,89 @@ export async function listCustomerOrders(customerId: string, q: CursorQuery) {
 }
 
 // Customers see their own orders; a guest sees the order their cart became (confirmation page).
+export async function canShopperAccess(actor: Actor, order: { id: string; customerId: string | null }) {
+  return (
+    (actor.type === "customer" && order.customerId === actor.id) ||
+    (actor.type === "guest" && (await prisma.cart.count({ where: { guestId: actor.id, completedOrderId: order.id } })) > 0)
+  );
+}
+
 export async function shopperOrder(actor: Actor, id: string) {
   const order = await prisma.order.findUnique({ where: { id }, include: detailInclude });
-  if (!order) throw notFound("Order");
-  const allowed =
-    (actor.type === "customer" && order.customerId === actor.id) ||
-    (actor.type === "guest" && (await prisma.cart.count({ where: { guestId: actor.id, completedOrderId: id } })) > 0);
-  if (!allowed) throw notFound("Order");
+  if (!order || !(await canShopperAccess(actor, order))) throw notFound("Order");
   return storeOrderView(order);
+}
+
+// Exchange (spec §6.5): a linked order for the replacement items, paid by the return, with
+// stock reserved like any order. Prices are snapshotted at 0.
+export async function createExchangeOrder(tx: Tx, w: Who, sourceOrderId: string, items: Array<{ variantId: string; quantity: number }>) {
+  const source = await tx.order.findUniqueOrThrow({ where: { id: sourceOrderId } });
+  const variants = await tx.variant.findMany({
+    where: { id: { in: items.map((i) => i.variantId) } },
+    include: { product: { select: { title: true, oversellPolicy: true } } },
+  });
+  const byId = new Map(variants.map((v) => [v.id, v]));
+  if (variants.length !== new Set(items.map((i) => i.variantId)).size) throw new DomainError("BAD_REQUEST", "Unknown exchange variant");
+  const order = await tx.order.create({
+    data: {
+      status: "PAID",
+      customerId: source.customerId,
+      email: source.email,
+      currency: source.currency,
+      taxInclusive: source.taxInclusive,
+      subtotalMinor: 0,
+      shippingMinor: 0,
+      taxMinor: 0,
+      totalMinor: 0,
+      marketId: source.marketId,
+      channelId: source.channelId,
+      locale: source.locale,
+      shippingAddress: source.shippingAddress as Prisma.InputJsonValue,
+      billingAddress: source.billingAddress as Prisma.InputJsonValue,
+      shippingMethod: { name: "Exchange", amountMinor: 0 },
+      notes: `Exchange for order ${await formatOrderNumber(source.number, source.channelId)}`,
+      tags: ["exchange"],
+      placedAt: new Date(),
+      lines: {
+        create: items.map((i) => {
+          const v = byId.get(i.variantId)!;
+          return {
+            productId: v.productId,
+            variantId: v.id,
+            titleSnapshot: v.product.title,
+            variantTitle: v.title,
+            skuSnapshot: v.sku,
+            unitPriceMinor: 0,
+            quantity: i.quantity,
+            totalMinor: 0,
+            costMinor: v.costMinor,
+          };
+        }),
+      },
+    },
+  });
+  await reserve(
+    tx,
+    w,
+    items.map((i) => ({ variantId: i.variantId, quantity: i.quantity, policy: byId.get(i.variantId)!.product.oversellPolicy })),
+    order.id,
+  );
+  await addOrderEvent(tx, order.id, w, "status_changed", "Exchange order created", { sourceOrderId, to: "PAID" });
+  await writeEvent(
+    tx,
+    "order.placed",
+    {
+      orderId: order.id,
+      number: order.number,
+      customerId: order.customerId,
+      email: order.email,
+      totalMinor: 0,
+      currency: order.currency,
+      exchangeFor: sourceOrderId,
+    },
+    w,
+  );
+  return order;
 }
 
 // ── Payments ─────────────────────────────────────────────────────────────────

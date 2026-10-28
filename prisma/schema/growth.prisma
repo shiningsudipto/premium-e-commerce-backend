@@ -1,0 +1,249 @@
+// ── Store credit (spec §5.10; Phase 2 keeps the ledger, spending it at checkout is Phase 3) ──
+
+model StoreCreditEntry {
+  id          String    @id @default(cuid())
+  customerId  String
+  customer    Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  // positive credit, negative debit; the balance may go negative after a clawback
+  amountMinor Int
+  currency    String    @db.Char(3)
+  // "return" | "affiliate_reward" | "affiliate_clawback" | "adjustment"
+  reason      String
+  note        String?
+  sourceType  String?
+  sourceId    String?
+  expiresAt   DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  @@index([customerId, createdAt])
+  @@index([sourceType, sourceId])
+}
+
+// ── Reviews & Q&A (flags `reviews`, `qna`) ──
+
+enum ModerationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model Review {
+  id            String           @id @default(cuid())
+  productId     String
+  product       Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customerId    String
+  customer      Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  rating        Int
+  title         String?
+  body          String
+  mediaUrls     String[]
+  verifiedBuyer Boolean          @default(false)
+  status        ModerationStatus @default(PENDING)
+  helpfulCount  Int              @default(0)
+  reply         String?
+  repliedAt     DateTime?
+  repliedById   String?
+  moderatedById String?
+  votes         ReviewVote[]
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@unique([productId, customerId])
+  @@index([productId, status])
+  @@index([status, createdAt])
+}
+
+model ReviewVote {
+  reviewId   String
+  customerId String
+  review     Review   @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@id([reviewId, customerId])
+}
+
+model Question {
+  id         String           @id @default(cuid())
+  productId  String
+  product    Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customerId String?
+  body       String
+  status     ModerationStatus @default(PENDING)
+  answers    Answer[]
+  createdAt  DateTime         @default(now())
+
+  @@index([productId, status])
+  @@index([status, createdAt])
+}
+
+model Answer {
+  id         String   @id @default(cuid())
+  questionId String
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  body       String
+  // staff answers only in Phase 2
+  authorId   String
+  createdAt  DateTime @default(now())
+}
+
+// ── Returns (spec §6.5, §14.4) ──
+
+enum ReturnStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  LABEL_ISSUED
+  IN_TRANSIT
+  RECEIVED
+  INSPECTED
+  COMPLETED
+  PARTIALLY_ACCEPTED
+}
+
+enum ReturnResolution {
+  REFUND
+  STORE_CREDIT
+  EXCHANGE
+}
+
+enum InspectionResult {
+  RESTOCK
+  WRITE_OFF
+  REJECT
+}
+
+model ReturnRequest {
+  id              String           @id @default(cuid())
+  number          Int              @unique @default(autoincrement())
+  orderId         String
+  order           Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customerId      String?
+  customer        Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  status          ReturnStatus     @default(REQUESTED)
+  resolution      ReturnResolution
+  customerNote    String?
+  photoUrls       String[]
+  staffNote       String?
+  carrier         String?
+  trackingNumber  String?
+  labelUrl        String?
+  refundId        String?
+  creditMinor     Int?
+  exchangeOrderId String?
+  lines           ReturnLine[]
+  version         Int              @default(0)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([orderId])
+  @@index([status, createdAt])
+}
+
+model ReturnLine {
+  id                String            @id @default(cuid())
+  returnId          String
+  returnRequest     ReturnRequest     @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  orderLineId       String
+  quantity          Int
+  reason            String
+  // EXCHANGE: the variant to send instead
+  exchangeVariantId String?
+  inspection        InspectionResult?
+  acceptedQuantity  Int?
+}
+
+// ── Segments (spec §6.6) ──
+
+model Segment {
+  id          String              @id @default(cuid())
+  handle      String              @unique
+  name        String
+  // { match: "all" | "any", conditions: [{ field, op, value }] }
+  rules       Json
+  memberCount Int                 @default(0)
+  refreshedAt DateTime?
+  members     SegmentMembership[]
+  version     Int                 @default(0)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+}
+
+model SegmentMembership {
+  segmentId  String
+  customerId String
+  segment    Segment  @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  addedAt    DateTime @default(now())
+
+  @@id([segmentId, customerId])
+  @@index([customerId])
+}
+
+// ── Page versions and themes (spec §9.1, §9.2) ──
+
+model PageVersion {
+  id          String   @id @default(cuid())
+  pageId      String
+  page        Page     @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  number      Int
+  title       String
+  blocks      Json
+  seo         Json
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@unique([pageId, number])
+}
+
+model Theme {
+  id                 String    @id @default(cuid())
+  handle             String    @unique
+  name               String
+  // design tokens: colors, typography, spacing, radius, shadows, buttons, dark mode
+  tokens             Json
+  customCss          String?
+  logoMediaId        String?
+  faviconMediaId     String?
+  socialImageMediaId String?
+  channels           Channel[]
+  version            Int       @default(0)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+// ── Import / export (spec §6.2) ──
+
+enum DataJobKind {
+  IMPORT
+  EXPORT
+}
+
+enum DataJobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+model DataJob {
+  id          String        @id @default(cuid())
+  kind        DataJobKind
+  // "products"
+  entity      String
+  format      String
+  status      DataJobStatus @default(PENDING)
+  dryRun      Boolean       @default(false)
+  mapping     Json          @default("{}")
+  // uploaded file (imports) or produced file (exports); kept inline, capped in size
+  content     String?
+  report      Json          @default("{}")
+  createdById String?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime      @default(now())
+
+  @@index([kind, createdAt])
+}

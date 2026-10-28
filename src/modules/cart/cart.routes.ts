@@ -2,6 +2,9 @@ import { z } from "zod";
 import { addressInput, idParam } from "../../contracts/common.js";
 import { ApiRouter } from "../../core/http.js";
 import { cartView } from "./cart.schemas.js";
+import { DomainError } from "../../core/errors.js";
+import { verifyToken } from "../../core/tokens.js";
+import { referralInput } from "../affiliates/affiliates.service.js";
 import * as cart from "./cart.service.js";
 
 const cartLineParams = z.object({ id: z.string(), lineId: z.string() });
@@ -76,6 +79,8 @@ export const cartRouter = new ApiRouter("/v1/store/carts", "Store cart")
       shippingAddress: addressInput.nullish(),
       billingAddress: addressInput.nullish(),
       notes: z.string().max(1000).nullish(),
+      acceptsMarketing: z.boolean().optional(),
+      referral: referralInput.nullish(),
     }),
     response: cartView,
     handler: ({ actor, params, body }) => cart.setDetails(params.id, actor!, body),
@@ -99,4 +104,41 @@ export const cartRouter = new ApiRouter("/v1/store/carts", "Store cart")
     body: z.object({ guestToken: z.string(), guestCartId: z.string() }),
     response: cartView,
     handler: ({ actor, body }) => cart.mergeGuestCart(actor!, body.guestToken, body.guestCartId),
+  })
+  .route({
+    method: "post",
+    path: "/:id/promotion-codes",
+    summary: "Apply a promotion code (unknown or used-up codes are refused; unmet conditions are explained in promotions.codes)",
+    auth: "shopper",
+    rateLimit: "promotions",
+    params: idParam,
+    status: 200,
+    body: z.object({ code: z.string().trim().min(1).max(60) }),
+    response: cartView,
+    handler: ({ actor, params, body }) => cart.applyCode(params.id, actor!, body.code),
+  })
+  .route({
+    method: "delete",
+    path: "/:id/promotion-codes/:code",
+    summary: "Remove a promotion code",
+    auth: "shopper",
+    params: z.object({ id: z.string(), code: z.string() }),
+    status: 200,
+    response: cartView,
+    handler: ({ actor, params }) => cart.removeCode(params.id, actor!, params.code),
+  })
+  .route({
+    method: "post",
+    path: "/recover",
+    summary: "Reopen an abandoned cart from the recovery link in the reminder email",
+    auth: "shopper",
+    status: 200,
+    body: z.object({ token: z.string().min(1) }),
+    response: cartView,
+    handler: async ({ actor, body }) => {
+      const claims = await verifyToken(body.token, ["cart-recovery"]).catch(() => {
+        throw new DomainError("BAD_REQUEST", "This link has expired");
+      });
+      return cart.recoverCart(actor!, claims.sub);
+    },
   });

@@ -111,27 +111,34 @@ model InventoryAdjustment {
 }
 
 model Cart {
-  id               String     @id @default(cuid())
-  status           CartStatus @default(ACTIVE)
-  customerId       String?
-  customer         Customer?  @relation(fields: [customerId], references: [id])
-  guestId          String?
-  marketId         String
-  market           Market     @relation(fields: [marketId], references: [id])
-  channelId        String
-  channel          Channel    @relation(fields: [channelId], references: [id])
-  currency         String     @db.Char(3)
-  locale           String?
-  email            String?
-  shippingAddress  Json?
-  billingAddress   Json?
-  shippingRateId   String?
-  notes            String?
-  lines            CartLine[]
-  completedOrderId String?    @unique
-  version          Int        @default(0)
-  createdAt        DateTime   @default(now())
-  updatedAt        DateTime   @updatedAt
+  id                  String     @id @default(cuid())
+  status              CartStatus @default(ACTIVE)
+  customerId          String?
+  customer            Customer?  @relation(fields: [customerId], references: [id])
+  guestId             String?
+  marketId            String
+  market              Market     @relation(fields: [marketId], references: [id])
+  channelId           String
+  channel             Channel    @relation(fields: [channelId], references: [id])
+  currency            String     @db.Char(3)
+  locale              String?
+  email               String?
+  shippingAddress     Json?
+  billingAddress      Json?
+  shippingRateId      String?
+  notes               String?
+  lines               CartLine[]
+  completedOrderId    String?    @unique
+  // codes the shopper entered (spec §8.2); evaluated on every repricing
+  promotionCodes      String[]   @default([])
+  // affiliate referral from the storefront cookie: { first?: {code, clickedAt}, last?: {code, clickedAt, subId} }
+  referral            Json?
+  // consent for abandoned-cart emails
+  acceptsMarketing    Boolean    @default(false)
+  abandonedNotifiedAt DateTime?
+  version             Int        @default(0)
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
 
   @@index([customerId, status])
   @@index([guestId, status])
@@ -152,26 +159,26 @@ model CartLine {
 }
 
 model Order {
-  id                 String        @id @default(cuid())
+  id                 String                @id @default(cuid())
   // human-readable number from a Postgres sequence (D6: display format via setting)
-  number             Int           @unique @default(autoincrement())
-  status             OrderStatus   @default(PENDING_PAYMENT)
+  number             Int                   @unique @default(autoincrement())
+  status             OrderStatus           @default(PENDING_PAYMENT)
   // status to return to when released from ON_HOLD
   holdPreviousStatus OrderStatus?
   customerId         String?
-  customer           Customer?     @relation(fields: [customerId], references: [id])
+  customer           Customer?             @relation(fields: [customerId], references: [id])
   email              String
-  currency           String        @db.Char(3)
+  currency           String                @db.Char(3)
   taxInclusive       Boolean
   subtotalMinor      Int
-  discountMinor      Int           @default(0)
+  discountMinor      Int                   @default(0)
   shippingMinor      Int
   taxMinor           Int
   totalMinor         Int
   marketId           String
-  market             Market        @relation(fields: [marketId], references: [id])
+  market             Market                @relation(fields: [marketId], references: [id])
   channelId          String
-  channel            Channel       @relation(fields: [channelId], references: [id])
+  channel            Channel               @relation(fields: [channelId], references: [id])
   locale             String?
   shippingAddress    Json
   billingAddress     Json
@@ -179,7 +186,7 @@ model Order {
   shippingMethod     Json
   notes              String?
   tags               String[]
-  customFields       Json          @default("{}")
+  customFields       Json                  @default("{}")
   cancelReason       String?
   cancelledAt        DateTime?
   placedAt           DateTime?
@@ -188,9 +195,18 @@ model Order {
   payments           Payment[]
   fulfillments       Fulfillment[]
   refunds            Refund[]
-  version            Int           @default(0)
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
+  returns            ReturnRequest[]
+  redemptions        PromotionRedemption[]
+  // attributed referral partner (spec §7.3), snapshotted at placement
+  affiliateId        String?
+  affiliate          AffiliateProfile?     @relation(fields: [affiliateId], references: [id])
+  attribution        Json?
+  // applied promotions snapshot: [{ promotionId, name, code, amountMinor }]
+  promotions         Json                  @default("[]")
+  deliveredAt        DateTime?
+  version            Int                   @default(0)
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
 
   @@index([customerId])
   @@index([status, createdAt])

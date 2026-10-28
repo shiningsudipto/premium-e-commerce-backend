@@ -6,7 +6,9 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { loadOwnedCart, viewCart, viewLoadedCart, type CartView } from "../cart/cart.service.js";
 import { reserve } from "../inventory/inventory.service.js";
+import { attributeOrder } from "../affiliates/affiliates.service.js";
 import { addOrderEvent, formatOrderNumber } from "../orders/orders.service.js";
+import { recordRedemptions } from "../promotions/promotions.service.js";
 import { availableMethods, paymentProvider, startSession } from "../payments/payments.service.js";
 
 type Tx = Prisma.TransactionClient;
@@ -39,10 +41,13 @@ function assertReady(cart: CartView) {
 
 // Guests get a password-less customer record so they can claim the order by registering later.
 async function guestCustomerId(tx: Tx, email: string): Promise<string | null> {
-  const existing = await tx.customer.findUnique({ where: { email }, select: { id: true, passwordHash: true } });
-  if (existing) return existing.passwordHash ? null : existing.id;
-  const created = await tx.customer.create({ data: { email }, select: { id: true } });
-  return created.id;
+  // Two guest orders with the same email can run at once; a plain insert would make the
+  // second fail on the unique email (and a failed statement aborts the transaction).
+  await tx.$executeRaw`
+    INSERT INTO "Customer" ("id", "email", "tags", "updatedAt") VALUES (gen_random_uuid()::text, ${email}, '{}', now())
+    ON CONFLICT ("email") DO NOTHING`;
+  const row = await tx.customer.findUniqueOrThrow({ where: { email }, select: { id: true, passwordHash: true } });
+  return row.passwordHash ? null : row.id;
 }
 
 // Order placement (spec §3.6): one transaction for validate → reprice → create order +
@@ -61,6 +66,8 @@ export async function placeOrder(cartId: string, actor: Actor, input: { paymentP
         throw new DomainError("GUEST_CHECKOUT_DISABLED", "Sign in to check out");
       }
 
+      // the final email drives per-customer promotion limits and self-referral checks
+      if (input.email) raw.email = input.email.toLowerCase();
       const cart = await viewLoadedCart(raw, actor, tx);
       assertReady(cart);
 
@@ -95,6 +102,7 @@ export async function placeOrder(cartId: string, actor: Actor, input: { paymentP
           billingAddress: (cart.billingAddress ?? cart.shippingAddress) as unknown as Prisma.InputJsonValue,
           shippingMethod: { rateId: rate.id, name: rate.name, amountMinor: rate.amountMinor },
           notes: input.notes ?? cart.notes,
+          promotions: cart.promotions.applied as unknown as Prisma.InputJsonValue,
           placedAt: new Date(),
           lines: {
             create: cart.lines.map((l) => ({
@@ -107,7 +115,9 @@ export async function placeOrder(cartId: string, actor: Actor, input: { paymentP
               compareAtMinor: l.compareAtMinor,
               quantity: l.quantity,
               taxMinor: l.taxMinor,
-              totalMinor: l.totalMinor,
+              discountMinor: l.discountMinor,
+              // order lines store what the buyer pays for the line
+              totalMinor: l.totalMinor - l.discountMinor,
               costMinor: l._snapshot.costMinor,
               customizations: l.customizations as Prisma.InputJsonValue,
             })),
@@ -127,6 +137,10 @@ export async function placeOrder(cartId: string, actor: Actor, input: { paymentP
         [...quantities].map(([variantId, q]) => ({ variantId, ...q })),
         order.id,
       );
+
+      // usage limits are claimed atomically here; a promotion that ran out mid-checkout fails the order
+      await recordRedemptions(tx, actor, { orderId: order.id, customerId, email, applied: cart.promotions.applied });
+      await attributeOrder(tx, actor, order.id, cart._referral);
 
       const payment = await tx.payment.create({
         data: { orderId: order.id, provider: provider.key, amountMinor: order.totalMinor, currency: order.currency },

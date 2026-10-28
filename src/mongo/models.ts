@@ -46,3 +46,22 @@ searchLogSchema.index({ normalized: 1, occurredAt: -1 });
 
 export type SearchLog = InferSchemaType<typeof searchLogSchema>;
 export const SearchLogModel = model("SearchLog", searchLogSchema);
+
+// Raw affiliate clicks (D14); dashboards read the daily counters in Postgres instead.
+const affiliateClickSchema = new Schema(
+  {
+    affiliateId: { type: String, required: true },
+    code: { type: String, required: true },
+    subId: String,
+    path: String,
+    // daily-salted hash of IP + user agent; no raw IPs are stored
+    visitorHash: String,
+    occurredAt: { type: Date, required: true },
+  },
+  { collection: "affiliate_clicks", versionKey: false },
+);
+affiliateClickSchema.index({ occurredAt: 1 }, { expireAfterSeconds: env.AFFILIATE_CLICK_RETENTION_DAYS * DAY });
+affiliateClickSchema.index({ affiliateId: 1, occurredAt: -1 });
+
+export type AffiliateClick = InferSchemaType<typeof affiliateClickSchema>;
+export const AffiliateClickModel = model("AffiliateClick", affiliateClickSchema);

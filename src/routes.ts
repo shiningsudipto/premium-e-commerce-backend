@@ -1,4 +1,14 @@
 import type { ApiRouter } from "./core/http.js";
+import { adminAffiliatesRouter, adminAttributionRouter, affiliateDashboardRouter, storeAffiliateRouter } from "./modules/affiliates/affiliates.routes.js";
+import { adminPagesRouter, storePagesRouter } from "./modules/content/pages.routes.js";
+import { accountPrivacyRouter, adminPrivacyRouter } from "./modules/customers/privacy.routes.js";
+import { dataJobsRouter } from "./modules/data-jobs/data-jobs.routes.js";
+import { promotionsRouter } from "./modules/promotions/promotions.routes.js";
+import { reportsRouter } from "./modules/reports/reports.routes.js";
+import { adminReturnsRouter, storeReturnsRouter } from "./modules/returns/returns.routes.js";
+import { adminReviewsRouter, storeReviewsRouter } from "./modules/reviews/reviews.routes.js";
+import { segmentsRouter } from "./modules/segments/segments.routes.js";
+import { adminThemesRouter, storeThemeRouter } from "./modules/themes/themes.routes.js";
 import { auditRouter } from "./modules/audit/audit.routes.js";
 import { adminAuthRouter, storeAuthRouter } from "./modules/auth/auth.routes.js";
 import { cartRouter } from "./modules/cart/cart.routes.js";
@@ -21,7 +31,6 @@ import { staffRouter } from "./modules/staff/staff.routes.js";
 import { taxRouter } from "./modules/tax/tax.routes.js";
 
 // Every API router, grouped by surface (spec §3.3): /v1/store, /v1/admin, /v1/webhooks.
-// /v1/affiliate arrives with the affiliate module in Phase 2.
 export const routers: ApiRouter[] = [
   // storefront
   storeAuthRouter,
@@ -34,6 +43,14 @@ export const routers: ApiRouter[] = [
   accountRouter,
   storeOrdersRouter,
   storeContentRouter,
+  storePagesRouter,
+  storeThemeRouter,
+  storeReviewsRouter,
+  storeReturnsRouter,
+  accountPrivacyRouter,
+  storeAffiliateRouter,
+  // affiliate dashboard (spec §3.3)
+  affiliateDashboardRouter,
   // admin
   adminAuthRouter,
   staffRouter,
@@ -51,6 +68,17 @@ export const routers: ApiRouter[] = [
   adminCustomersRouter,
   notificationsRouter,
   adminContentRouter,
+  adminPagesRouter,
+  adminThemesRouter,
+  promotionsRouter,
+  adminAffiliatesRouter,
+  adminAttributionRouter,
+  adminReturnsRouter,
+  adminReviewsRouter,
+  segmentsRouter,
+  adminPrivacyRouter,
+  dataJobsRouter,
+  reportsRouter,
   // inbound provider callbacks
   paymentWebhooksRouter,
 ];

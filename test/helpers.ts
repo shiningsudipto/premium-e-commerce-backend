@@ -110,18 +110,33 @@ export async function stockOf(variantId: string) {
 
 export async function cleanup() {
   const { staff, customers, products, orders, carts } = created;
-  const variants = await prisma.variant.findMany({ where: { productId: { in: products } }, select: { id: true } });
+  // products created by imports are found by their handle prefix
+  const imported = await prisma.product.findMany({ where: { handle: { startsWith: run } }, select: { id: true } });
+  const productIds = [...new Set([...products, ...imported.map((p) => p.id)])];
+  const variants = await prisma.variant.findMany({ where: { productId: { in: productIds } }, select: { id: true } });
   const guestCustomers = await prisma.customer.findMany({ where: { email: { startsWith: run } }, select: { id: true } });
   const customerIds = [...new Set([...customers, ...guestCustomers.map((c) => c.id)])];
   const orderIds = [
     ...new Set([...orders, ...(await prisma.order.findMany({ where: { email: { startsWith: run } }, select: { id: true } })).map((o) => o.id)]),
   ];
 
-  await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
+  // exchange orders belong to the same customers, so they go too
+  await prisma.order.deleteMany({ where: { OR: [{ id: { in: orderIds } }, { customerId: { in: customerIds } }] } });
+  const affiliates = (await prisma.affiliateProfile.findMany({ where: { customerId: { in: customerIds } }, select: { id: true } })).map((a) => a.id);
+  await prisma.affiliateEarning.deleteMany({ where: { affiliateId: { in: affiliates } } });
+  await prisma.affiliatePayout.deleteMany({ where: { affiliateId: { in: affiliates } } });
+  await prisma.affiliateClickDaily.deleteMany({ where: { affiliateId: { in: affiliates } } });
+  await prisma.affiliateProfile.deleteMany({ where: { id: { in: affiliates } } });
+  await prisma.promotion.deleteMany({ where: { name: { contains: run } } });
+  await prisma.segment.deleteMany({ where: { handle: { startsWith: run } } });
+  await prisma.page.deleteMany({ where: { handle: { startsWith: run } } });
+  await prisma.channel.updateMany({ where: { activeTheme: { handle: { startsWith: run } } }, data: { activeThemeId: null } });
+  await prisma.theme.deleteMany({ where: { handle: { startsWith: run } } });
+  await prisma.dataJob.deleteMany({ where: { createdById: { in: staff } } });
   await prisma.cart.deleteMany({ where: { OR: [{ id: { in: carts } }, { customerId: { in: customerIds } }] } });
   await prisma.inventoryAdjustment.deleteMany({ where: { variantId: { in: variants.map((v) => v.id) } } });
   await prisma.redirect.deleteMany({ where: { fromPath: { contains: run } } });
-  await prisma.product.deleteMany({ where: { id: { in: products } } });
+  await prisma.product.deleteMany({ where: { id: { in: productIds } } });
   await prisma.refreshToken.deleteMany({ where: { subjectId: { in: [...staff, ...customerIds] } } });
   await prisma.customer.deleteMany({ where: { id: { in: customerIds } } });
   await prisma.adminUser.deleteMany({ where: { id: { in: staff } } });
@@ -129,7 +144,65 @@ export async function cleanup() {
   await prisma.outboxEvent.deleteMany({ where: { occurredAt: { gte: startedAt } } });
   if (mongoose.connection.readyState === 1) {
     await mongoose.connection.db!.collection("audit_logs").deleteMany({ "actor.id": { $in: staff } });
+    await mongoose.connection.db!.collection("affiliate_clicks").deleteMany({ affiliateId: { $in: affiliates } });
   }
+}
+
+// Settings and flags changed by a test are put back afterwards.
+export async function withSetting<T>(token: string, key: string, value: unknown, fn: () => Promise<T>): Promise<T> {
+  await api().put(`/v1/admin/settings/${key}`).set(bearer(token)).send({ scope: "global", value }).expect(200);
+  try {
+    return await fn();
+  } finally {
+    await api().delete(`/v1/admin/settings/${key}?scope=global`).set(bearer(token)).expect(204);
+  }
+}
+
+export async function withFlag<T>(token: string, key: string, fn: () => Promise<T>): Promise<T> {
+  const before = await prisma.featureFlag.findUniqueOrThrow({ where: { key } });
+  await api().put(`/v1/admin/flags/${key}`).set(bearer(token)).send({ enabled: true, targeting: {} }).expect(200);
+  try {
+    return await fn();
+  } finally {
+    await api()
+      .put(`/v1/admin/flags/${key}`)
+      .set(bearer(token))
+      .send({ enabled: before.enabled, targeting: before.targeting as object })
+      .expect(200);
+  }
+}
+
+// A published product with plenty of stock; returns its only variant.
+export async function stockedProduct(token: string, opts: { suffix: string; priceMinor?: number; stock?: number; tags?: string[] }) {
+  const market = await prisma.market.findFirstOrThrow({ where: { isDefault: true } });
+  const res = await api()
+    .post("/v1/admin/products")
+    .set(bearer(token))
+    .send({
+      handle: `${run}-${opts.suffix}`,
+      title: `Item ${opts.suffix} ${run}`,
+      tags: opts.tags ?? [],
+      variants: [
+        {
+          sku: `${run}-${opts.suffix}`.toUpperCase(),
+          costMinor: 1000,
+          prices: [{ priceListId: market.priceListId, amountMinor: opts.priceMinor ?? 100000 }],
+          initialStock: opts.stock ?? 50,
+        },
+      ],
+    })
+    .expect(201);
+  created.products.push(res.body.id);
+  await api().post(`/v1/admin/products/${res.body.id}/status`).set(bearer(token)).send({ status: "ACTIVE" }).expect(200);
+  return { productId: res.body.id as string, handle: res.body.handle as string, variantId: res.body.variants[0].id as string };
+}
+
+export async function placeOrder(token: string, cartId: string, key: string, body: Record<string, unknown> = {}) {
+  return api()
+    .post(`/v1/store/checkout/${cartId}/place-order`)
+    .set(bearer(token))
+    .set("Idempotency-Key", key)
+    .send({ paymentProvider: "manual", ...body });
 }
 
 export async function teardown() {

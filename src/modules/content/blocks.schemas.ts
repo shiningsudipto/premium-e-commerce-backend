@@ -1,0 +1,228 @@
+import { z } from "zod";
+
+// Page-builder block registry (spec §9.1). Each block = schema + defaults + editor metadata;
+// the admin editor builds its forms from the JSON Schema served by /v1/admin/blocks, and
+// the storefront renders unknown types as nothing. New blocks register here.
+
+const href = z.string().max(500);
+const mediaId = z.string();
+const richText = z.unknown();
+
+export type BlockDef = {
+  label: string;
+  group: "layout" | "content" | "commerce" | "marketing" | "advanced";
+  props: z.ZodObject;
+  defaults: Record<string, unknown>;
+  // container blocks hold child blocks (one per column)
+  container?: boolean;
+  // only staff with this permission may add the block (custom HTML runs in the storefront)
+  permission?: string;
+};
+
+export const blockRegistry: Record<string, BlockDef> = {
+  hero: {
+    label: "Hero",
+    group: "content",
+    props: z.object({
+      heading: z.string().max(200),
+      subheading: z.string().max(500).optional(),
+      imageMediaId: mediaId.optional(),
+      ctaLabel: z.string().max(60).optional(),
+      ctaHref: href.optional(),
+      align: z.enum(["left", "center", "right"]).default("center"),
+    }),
+    defaults: { heading: "Headline", align: "center" },
+  },
+  rich_text: { label: "Rich text", group: "content", props: z.object({ document: richText }), defaults: { document: null } },
+  image: {
+    label: "Image",
+    group: "content",
+    props: z.object({ mediaId, alt: z.string().max(300).optional(), href: href.optional(), caption: z.string().max(300).optional() }),
+    defaults: {},
+  },
+  video: {
+    label: "Video",
+    group: "content",
+    props: z.object({ url: z.url(), posterMediaId: mediaId.optional(), autoplay: z.boolean().default(false), loop: z.boolean().default(false) }),
+    defaults: { autoplay: false, loop: false },
+  },
+  carousel: {
+    label: "Carousel",
+    group: "content",
+    props: z.object({
+      slides: z
+        .array(z.object({ mediaId, heading: z.string().max(200).optional(), href: href.optional() }))
+        .min(1)
+        .max(12),
+      autoplaySeconds: z.number().int().min(0).max(30).default(0),
+    }),
+    defaults: { slides: [], autoplaySeconds: 0 },
+  },
+  product_grid: {
+    label: "Product grid",
+    group: "commerce",
+    props: z.object({
+      title: z.string().max(200).optional(),
+      source: z.enum(["collection", "category", "products"]),
+      ref: z.string().optional(),
+      productIds: z.array(z.string()).max(48).optional(),
+      limit: z.number().int().min(1).max(48).default(8),
+    }),
+    defaults: { source: "collection", limit: 8 },
+  },
+  collection_list: {
+    label: "Collection list",
+    group: "commerce",
+    props: z.object({ title: z.string().max(200).optional(), collectionHandles: z.array(z.string()).min(1).max(12) }),
+    defaults: { collectionHandles: [] },
+  },
+  testimonial: {
+    label: "Testimonials",
+    group: "marketing",
+    props: z.object({
+      items: z
+        .array(z.object({ quote: z.string().max(1000), author: z.string().max(100), rating: z.number().int().min(1).max(5).optional() }))
+        .min(1)
+        .max(12),
+    }),
+    defaults: { items: [] },
+  },
+  faq: {
+    label: "FAQ",
+    group: "content",
+    props: z.object({
+      title: z.string().max(200).optional(),
+      items: z
+        .array(z.object({ question: z.string().max(300), answer: richText }))
+        .min(1)
+        .max(50),
+    }),
+    defaults: { items: [] },
+  },
+  countdown: {
+    label: "Countdown",
+    group: "marketing",
+    props: z.object({ heading: z.string().max(200), endsAt: z.iso.datetime(), hideWhenDone: z.boolean().default(true) }),
+    defaults: { heading: "Sale ends in", hideWhenDone: true },
+  },
+  newsletter: {
+    label: "Newsletter sign-up",
+    group: "marketing",
+    props: z.object({ heading: z.string().max(200), body: z.string().max(500).optional(), buttonLabel: z.string().max(40).default("Subscribe") }),
+    defaults: { heading: "Join our list", buttonLabel: "Subscribe" },
+  },
+  tabs: {
+    label: "Tabs",
+    group: "layout",
+    props: z.object({
+      items: z
+        .array(z.object({ title: z.string().max(100), content: richText }))
+        .min(1)
+        .max(10),
+    }),
+    defaults: { items: [] },
+  },
+  accordion: {
+    label: "Accordion",
+    group: "layout",
+    props: z.object({
+      items: z
+        .array(z.object({ title: z.string().max(200), content: richText }))
+        .min(1)
+        .max(30),
+      allowMultiple: z.boolean().default(false),
+    }),
+    defaults: { items: [], allowMultiple: false },
+  },
+  columns: {
+    label: "Columns",
+    group: "layout",
+    props: z.object({ gap: z.enum(["none", "sm", "md", "lg"]).default("md"), stackOnMobile: z.boolean().default(true) }),
+    defaults: { gap: "md", stackOnMobile: true },
+    container: true,
+  },
+  spacer: { label: "Spacer", group: "layout", props: z.object({ size: z.enum(["sm", "md", "lg", "xl"]).default("md") }), defaults: { size: "md" } },
+  section_ref: {
+    label: "Global section",
+    group: "layout",
+    props: z.object({ sectionHandle: z.string().min(1) }),
+    defaults: {},
+  },
+  custom_html: {
+    label: "Custom HTML",
+    group: "advanced",
+    props: z.object({ html: z.string().max(50_000) }),
+    defaults: { html: "" },
+    permission: "content.html.write",
+  },
+};
+
+// Per-block settings shared by every type: responsive visibility, audience, schedule.
+export const blockSettings = z
+  .object({
+    hideOn: z.array(z.enum(["mobile", "tablet", "desktop"])).optional(),
+    audience: z
+      .object({
+        segmentIds: z.array(z.string()).optional(),
+        markets: z.array(z.string()).optional(),
+        loggedIn: z.boolean().optional(),
+        newVisitors: z.boolean().optional(),
+      })
+      .optional(),
+    schedule: z.object({ startsAt: z.iso.datetime().optional(), endsAt: z.iso.datetime().optional() }).optional(),
+  })
+  .default({});
+
+export type Block = { id?: string; type: string; props: Record<string, unknown>; settings?: z.infer<typeof blockSettings>; children?: Block[] };
+
+const blockShape: z.ZodType<Block> = z.lazy(() =>
+  z.object({
+    id: z.string().max(60).optional(),
+    type: z.string(),
+    props: z.record(z.string(), z.unknown()).default({}),
+    settings: blockSettings.optional(),
+    children: z.array(blockShape).max(6).optional(),
+  }),
+) as z.ZodType<Block>;
+
+export const blockTree = z.array(blockShape).max(200);
+
+// Validates every block against its registered schema; returns the normalized tree (defaults
+// filled) plus the permissions it needs, and errors keyed by path.
+export function validateBlocks(blocks: Block[], path = "blocks"): { blocks: Block[]; errors: Record<string, string>; permissions: Set<string> } {
+  const errors: Record<string, string> = {};
+  const permissions = new Set<string>();
+  const out = blocks.map((b, i) => {
+    const at = `${path}[${i}]`;
+    const def = blockRegistry[b.type];
+    if (!def) {
+      errors[at] = `unknown block type ${b.type}`;
+      return b;
+    }
+    if (def.permission) permissions.add(def.permission);
+    const props = def.props.safeParse({ ...def.defaults, ...b.props });
+    if (!props.success) errors[`${at}.props`] = props.error.issues.map((x) => `${x.path.join(".")}: ${x.message}`).join("; ");
+    if (b.children?.length && !def.container) errors[`${at}.children`] = `${b.type} can't contain blocks`;
+    let children = b.children;
+    if (b.children?.length && def.container) {
+      const nested = validateBlocks(b.children, `${at}.children`);
+      Object.assign(errors, nested.errors);
+      nested.permissions.forEach((p) => permissions.add(p));
+      children = nested.blocks;
+    }
+    return { ...b, props: props.success ? (props.data as Record<string, unknown>) : b.props, children };
+  });
+  return { blocks: out, errors, permissions };
+}
+
+export function blockCatalog() {
+  return Object.entries(blockRegistry).map(([type, def]) => ({
+    type,
+    label: def.label,
+    group: def.group,
+    container: !!def.container,
+    permission: def.permission ?? null,
+    defaults: def.defaults,
+    schema: z.toJSONSchema(def.props, { unrepresentable: "any", io: "input" }),
+  }));
+}

@@ -32,8 +32,12 @@ export const staffPermissions = [
   "affiliates.payouts.approve",
   "promotions.write",
   "content.pages.write",
+  // custom HTML blocks run in the storefront: Owner/Admin only (spec §9.1)
+  "content.html.write",
   "content.menus.write",
   "theme.write",
+  "theme.css.write",
+  "reviews.moderate",
   "seo.write",
   "seo.products.write",
   "redirects.write",

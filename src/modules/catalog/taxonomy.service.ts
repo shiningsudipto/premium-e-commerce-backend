@@ -245,3 +245,95 @@ export async function saveProductType(
     return after;
   });
 }
+
+// ── Product facts for rule engines (promotions, commissions) ─────────────────
+
+type RuleProduct = { tags: string[]; vendor: string | null; title: string; productTypeHandle: string | null; attributes: Record<string, unknown> };
+
+// JS twin of the SQL used by the storefront listing for rule collections.
+export function ruleMatches(rules: z.infer<typeof collectionRules>, p: RuleProduct): boolean {
+  const test = (r: z.infer<typeof collectionRule>) => {
+    const lower = r.value.toLowerCase();
+    let hit: boolean;
+    switch (r.field) {
+      case "tag":
+        hit = r.op === "contains" ? p.tags.some((t) => t.toLowerCase().includes(lower)) : p.tags.includes(r.value);
+        break;
+      case "vendor":
+        hit = r.op === "contains" ? (p.vendor ?? "").toLowerCase().includes(lower) : p.vendor === r.value;
+        break;
+      case "product_type":
+        hit = p.productTypeHandle === r.value;
+        break;
+      case "title":
+        hit = r.op === "contains" ? p.title.toLowerCase().includes(lower) : p.title === r.value;
+        break;
+      default: {
+        const v = p.attributes[r.attribute ?? ""];
+        hit = Array.isArray(v) ? v.map(String).includes(r.value) : String(v ?? "") === r.value;
+      }
+    }
+    return r.op === "neq" ? !hit : hit;
+  };
+  if (!rules.conditions.length) return false;
+  return rules.match === "all" ? rules.conditions.every(test) : rules.conditions.some(test);
+}
+
+export type ProductFacts = { categoryIds: string[]; collectionIds: string[]; tags: string[]; vendor: string | null };
+
+// Category ids include every ancestor, so "in category Bags" also matches "Travel bags".
+export async function productFacts(productIds: string[]): Promise<Map<string, ProductFacts>> {
+  if (!productIds.length) return new Map();
+  const [products, categories, collections] = await Promise.all([
+    prisma.product.findMany({
+      where: { id: { in: productIds } },
+      select: {
+        id: true,
+        tags: true,
+        vendor: true,
+        title: true,
+        attributes: true,
+        productType: { select: { handle: true } },
+        categories: { select: { categoryId: true } },
+        collections: { select: { collectionId: true } },
+      },
+    }),
+    prisma.category.findMany({ where: { archivedAt: null }, select: { id: true, parentId: true } }),
+    prisma.collection.findMany({ where: { archivedAt: null, type: "RULE" }, select: { id: true, rules: true } }),
+  ]);
+  const parentOf = new Map(categories.map((c) => [c.id, c.parentId]));
+  const withAncestors = (ids: string[]) => {
+    const out = new Set<string>();
+    for (let id of ids) {
+      for (let depth = 0; id && depth < 50 && !out.has(id); depth++) {
+        out.add(id);
+        id = parentOf.get(id) ?? "";
+      }
+    }
+    return [...out];
+  };
+  return new Map(
+    products.map((p) => {
+      const ruleProduct = {
+        tags: p.tags,
+        vendor: p.vendor,
+        title: p.title,
+        productTypeHandle: p.productType?.handle ?? null,
+        attributes: p.attributes as Record<string, unknown>,
+      };
+      const ruleIds = collections.filter((c) => {
+        const parsed = collectionRules.safeParse(c.rules);
+        return parsed.success && ruleMatches(parsed.data, ruleProduct);
+      });
+      return [
+        p.id,
+        {
+          categoryIds: withAncestors(p.categories.map((c) => c.categoryId)),
+          collectionIds: [...p.collections.map((c) => c.collectionId), ...ruleIds.map((c) => c.id)],
+          tags: p.tags,
+          vendor: p.vendor,
+        },
+      ];
+    }),
+  );
+}

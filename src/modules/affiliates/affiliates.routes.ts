@@ -1,0 +1,392 @@
+import { z } from "zod";
+import { idParam, jsonObject } from "../../contracts/common.js";
+import { settings } from "../../contracts/settings.js";
+import { ApiRouter } from "../../core/http.js";
+import { currencyCode } from "../../core/money.js";
+import { cursorQuery } from "../../core/pagination.js";
+import { prisma } from "../../lib/prisma.js";
+import * as affiliates from "./affiliates.service.js";
+
+const FLAG = "affiliates";
+
+const range = z.object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() }).transform((r) => {
+  const to = r.to ?? new Date();
+  return { from: r.from ?? new Date(to.getTime() - 30 * 86400_000), to };
+});
+
+const link = z.object({
+  id: z.string(),
+  code: z.string(),
+  label: z.string().nullable(),
+  targetPath: z.string().nullable(),
+  status: z.string(),
+  isDefault: z.boolean(),
+});
+
+const profile = z.object({
+  id: z.string(),
+  status: z.enum(["PENDING", "ACTIVE", "SUSPENDED", "REJECTED", "CLOSED"]),
+  tier: z.object({ name: z.string(), rewardType: z.string() }).nullable(),
+  termsVersion: z.string().nullable(),
+  termsAcceptedAt: z.date().nullable(),
+  links: z.array(link),
+  createdAt: z.date(),
+});
+
+// ── Storefront: apply + click beacon ─────────────────────────────────────────
+
+export const storeAffiliateRouter = new ApiRouter("/v1/store/affiliate", "Store affiliate")
+  .route({
+    method: "post",
+    path: "/apply",
+    summary: "Apply to become an affiliate (customers; auto-approved on tiers that allow it)",
+    auth: "customer",
+    permission: "self.affiliate.apply",
+    flag: FLAG,
+    body: z.object({ application: jsonObject.default({}), acceptTerms: z.boolean() }),
+    response: profile,
+    handler: ({ actor, body }) => affiliates.apply(actor!, body),
+  })
+  .route({
+    method: "get",
+    path: "/status",
+    summary: "The signed-in customer's affiliate application or profile status",
+    auth: "customer",
+    flag: FLAG,
+    response: z.object({ profile: profile.nullable(), currentTermsVersion: z.string() }),
+    handler: async ({ actor }) => {
+      return { profile: await affiliates.getProfileForCustomer(actor!.id!), currentTermsVersion: await settings.get("affiliate.terms_version") };
+    },
+  })
+  .route({
+    method: "post",
+    path: "/click",
+    summary: "Record a referral click (beacon from the storefront when ?ref= is seen)",
+    auth: "public",
+    flag: FLAG,
+    rateLimit: "search",
+    status: 202,
+    body: z.object({ code: z.string().min(1).max(60), subId: z.string().max(100).nullish(), path: z.string().max(500).nullish() }),
+    response: z.object({ valid: z.boolean() }),
+    handler: ({ body, req }) => affiliates.recordClick({ ...body, ip: req.ip, userAgent: req.header("user-agent") }),
+  });
+
+// ── Affiliate dashboard: /v1/affiliate (spec §7.7) — own data only, no buyer PII ──
+
+export const affiliateDashboardRouter = new ApiRouter("/v1/affiliate", "Affiliate dashboard")
+  .route({
+    method: "get",
+    path: "/me",
+    summary: "Profile, tier, codes and whether the current terms are accepted",
+    auth: "customer",
+    permission: "affiliate.stats.read",
+    flag: FLAG,
+    response: profile.extend({ termsCurrent: z.boolean() }),
+    handler: async ({ actor }) => {
+      const p = await affiliates.requireActiveAffiliate(actor, { allowOutdatedTerms: true });
+      return { ...p, termsCurrent: p.termsVersion === (await settings.get("affiliate.terms_version")) };
+    },
+  })
+  .route({
+    method: "post",
+    path: "/terms/accept",
+    summary: "Accept the current affiliate terms",
+    auth: "customer",
+    permission: "affiliate.stats.read",
+    flag: FLAG,
+    status: 200,
+    response: profile,
+    handler: async ({ actor }) => {
+      await affiliates.requireActiveAffiliate(actor, { allowOutdatedTerms: true });
+      return affiliates.acceptTerms(actor!);
+    },
+  })
+  .route({
+    method: "get",
+    path: "/stats",
+    summary: "Clicks, conversions, conversion rate, sales and earnings by status; sub-ID breakdown",
+    auth: "customer",
+    permission: "affiliate.stats.read",
+    flag: FLAG,
+    query: range,
+    handler: async ({ actor, query }) => affiliates.stats((await affiliates.requireActiveAffiliate(actor)).id, query),
+  })
+  .route({
+    method: "get",
+    path: "/balance",
+    summary: "Pending, payable, in-payout and paid totals",
+    auth: "customer",
+    permission: "affiliate.earnings.read",
+    flag: FLAG,
+    handler: async ({ actor }) => affiliates.balances((await affiliates.requireActiveAffiliate(actor)).id),
+  })
+  .route({
+    method: "get",
+    path: "/links",
+    summary: "Referral codes",
+    auth: "customer",
+    permission: "affiliate.links.create",
+    flag: FLAG,
+    response: z.array(link),
+    handler: async ({ actor }) => (await affiliates.requireActiveAffiliate(actor)).links,
+  })
+  .route({
+    method: "post",
+    path: "/links",
+    summary: "Request a vanity code (needs staff approval)",
+    auth: "customer",
+    permission: "affiliate.links.create",
+    flag: FLAG,
+    body: z.object({ code: z.string(), label: z.string().max(60).optional(), targetPath: z.string().max(500).startsWith("/").optional() }),
+    response: link,
+    handler: async ({ actor, body }) => affiliates.requestCode(await affiliates.requireActiveAffiliate(actor), body),
+  })
+  .route({
+    method: "get",
+    path: "/orders",
+    summary: "Attributed orders: date, amount, commission and status — never buyer details",
+    auth: "customer",
+    permission: "affiliate.stats.read",
+    flag: FLAG,
+    query: cursorQuery,
+    response: z.object({
+      items: z.array(
+        z.object({
+          id: z.string(),
+          reference: z.string(),
+          placedAt: z.date(),
+          orderStatus: z.string(),
+          currency: z.string(),
+          orderAmountMinor: z.number(),
+          subId: z.string().nullable(),
+          commissionMinor: z.number(),
+          commissionStatus: z.string().nullable(),
+        }),
+      ),
+      nextCursor: z.string().nullable(),
+    }),
+    handler: async ({ actor, query }) => affiliates.attributedOrders((await affiliates.requireActiveAffiliate(actor)).id, query),
+  })
+  .route({
+    method: "get",
+    path: "/earnings",
+    summary: "Earnings ledger",
+    auth: "customer",
+    permission: "affiliate.earnings.read",
+    flag: FLAG,
+    query: cursorQuery,
+    handler: async ({ actor, query }) => affiliates.earningsLedger((await affiliates.requireActiveAffiliate(actor)).id, query),
+  })
+  .route({
+    method: "get",
+    path: "/payouts",
+    summary: "Payout history",
+    auth: "customer",
+    permission: "affiliate.payouts.read",
+    flag: FLAG,
+    query: cursorQuery,
+    handler: async ({ actor, query }) => affiliates.payouts((await affiliates.requireActiveAffiliate(actor)).id, query),
+  });
+
+// ── Admin (spec §7.8) ────────────────────────────────────────────────────────
+
+const status = z.enum(["PENDING", "ACTIVE", "SUSPENDED", "REJECTED", "CLOSED"]);
+
+export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affiliates")
+  .route({
+    method: "get",
+    path: "/",
+    summary: "List affiliates (filter PENDING for the applications queue)",
+    auth: "admin",
+    permission: "affiliates.read",
+    query: cursorQuery.extend({ status: status.optional(), tierId: z.string().optional() }),
+    handler: ({ query }) => affiliates.listAffiliates(query),
+  })
+  .route({
+    method: "get",
+    path: "/:id",
+    summary: "Affiliate profile with balances and 30-day stats",
+    auth: "admin",
+    permission: "affiliates.read",
+    params: idParam,
+    handler: ({ params }) => affiliates.adminAffiliate(params.id),
+  })
+  .route({
+    method: "patch",
+    path: "/:id",
+    summary: "Change tier, notes or custom fields",
+    auth: "admin",
+    permission: "affiliates.manage",
+    params: idParam,
+    body: z.object({ version: z.number().int(), tierId: z.string().nullish(), notes: z.string().max(5000).nullish(), customFields: jsonObject.optional() }),
+    handler: ({ actor, params, body }) => affiliates.updateAffiliate(actor!, params.id, body),
+  })
+  .route({
+    method: "post",
+    path: "/:id/status",
+    summary: "Approve (ACTIVE), reject, suspend, reactivate or close",
+    auth: "admin",
+    permission: "affiliates.manage",
+    params: idParam,
+    status: 200,
+    body: z.object({ status, reason: z.string().max(500).optional() }),
+    handler: ({ actor, params, body }) => affiliates.decide(actor!, params.id, body.status, body.reason),
+  })
+  .route({
+    method: "patch",
+    path: "/links/:id",
+    summary: "Approve or disable a referral code",
+    auth: "admin",
+    permission: "affiliates.manage",
+    params: idParam,
+    body: z.object({ status: z.enum(["ACTIVE", "DISABLED"]) }),
+    handler: ({ actor, params, body }) => affiliates.setLinkStatus(actor!, params.id, body.status),
+  })
+  .route({
+    method: "get",
+    path: "/:id/earnings",
+    summary: "Earnings ledger",
+    auth: "admin",
+    permission: "affiliates.read",
+    params: idParam,
+    query: cursorQuery,
+    handler: ({ params, query }) => affiliates.earningsLedger(params.id, query),
+  })
+  .route({
+    method: "post",
+    path: "/:id/adjustments",
+    summary: "Bonus, correction or penalty (reason required)",
+    auth: "admin",
+    permission: "affiliates.earnings.adjust",
+    params: idParam,
+    body: z.object({
+      amountMinor: z
+        .number()
+        .int()
+        .refine((v) => v !== 0),
+      currency: currencyCode,
+      reason: z.string().min(3).max(500),
+    }),
+    handler: ({ actor, params, body }) => affiliates.adjust(actor!, params.id, body),
+  })
+  .route({
+    method: "get",
+    path: "/:id/payouts",
+    summary: "Payouts",
+    auth: "admin",
+    permission: "affiliates.read",
+    params: idParam,
+    query: cursorQuery,
+    handler: ({ params, query }) => affiliates.payouts(params.id, query),
+  })
+  .route({
+    method: "post",
+    path: "/:id/payouts",
+    summary: "Prepare a manual payout of the approved cash balance",
+    auth: "admin",
+    permission: "affiliates.payouts.prepare",
+    params: idParam,
+    body: z.object({ method: z.enum(["bank", "mobile_wallet", "manual"]).optional() }),
+    handler: ({ actor, params, body }) => affiliates.preparePayout(actor!, params.id, body),
+  })
+  .route({
+    method: "post",
+    path: "/payouts/:id/approve",
+    summary: "Approve a prepared payout (Owner)",
+    auth: "admin",
+    permission: "affiliates.payouts.approve",
+    params: idParam,
+    status: 200,
+    handler: ({ actor, params }) => affiliates.movePayout(actor!, params.id, "APPROVED"),
+  })
+  .route({
+    method: "post",
+    path: "/payouts/:id/paid",
+    summary: "Record that an approved payout was sent (reference required)",
+    auth: "admin",
+    permission: "affiliates.payouts.approve",
+    params: idParam,
+    status: 200,
+    body: z.object({ reference: z.string().min(1).max(200) }),
+    handler: ({ actor, params, body }) => affiliates.movePayout(actor!, params.id, "PAID", body),
+  })
+  .route({
+    method: "post",
+    path: "/payouts/:id/cancel",
+    summary: "Cancel a payout; its earnings return to the approved balance",
+    auth: "admin",
+    permission: "affiliates.payouts.prepare",
+    params: idParam,
+    status: 200,
+    handler: ({ actor, params }) => affiliates.movePayout(actor!, params.id, "CANCELLED"),
+  })
+  .route({
+    method: "get",
+    path: "/config/tiers",
+    summary: "List tiers",
+    auth: "admin",
+    permission: "affiliates.read",
+    handler: () => prisma.affiliateTier.findMany({ orderBy: { position: "asc" } }),
+  })
+  .route({
+    method: "post",
+    path: "/config/tiers",
+    summary: "Create a tier (reward type and auto-approve per tier, D20)",
+    auth: "admin",
+    permission: "affiliates.commission.write",
+    body: affiliates.tierInput,
+    handler: ({ actor, body }) => affiliates.saveTier(actor!, null, body),
+  })
+  .route({
+    method: "put",
+    path: "/config/tiers/:id",
+    summary: "Update a tier",
+    auth: "admin",
+    permission: "affiliates.commission.write",
+    params: idParam,
+    body: affiliates.tierInput,
+    handler: ({ actor, params, body }) => affiliates.saveTier(actor!, params.id, body),
+  })
+  .route({
+    method: "get",
+    path: "/config/rules",
+    summary: "List commission rules",
+    auth: "admin",
+    permission: "affiliates.read",
+    handler: () => prisma.affiliateCommissionRule.findMany({ orderBy: [{ scope: "asc" }, { priority: "desc" }] }),
+  })
+  .route({
+    method: "post",
+    path: "/config/rules",
+    summary: "Create a commission rule (program, tier, category, product, affiliate or affiliate_product scope)",
+    auth: "admin",
+    permission: "affiliates.commission.write",
+    body: affiliates.ruleInput,
+    handler: ({ actor, body }) => affiliates.saveRule(actor!, null, body),
+  })
+  .route({
+    method: "put",
+    path: "/config/rules/:id",
+    summary: "Update a commission rule (bumps its version)",
+    auth: "admin",
+    permission: "affiliates.commission.write",
+    params: idParam,
+    body: affiliates.ruleInput,
+    handler: ({ actor, params, body }) => affiliates.saveRule(actor!, params.id, body),
+  });
+
+export const adminAttributionRouter = new ApiRouter("/v1/admin/orders", "Affiliates").route({
+  method: "put",
+  path: "/:id/attribution",
+  summary: "Reassign or remove an order's affiliate attribution (reason required, audited)",
+  auth: "admin",
+  permission: "affiliates.manage",
+  params: idParam,
+  status: 200,
+  body: z.object({ affiliateId: z.string().nullable(), reason: z.string().min(3).max(500) }),
+  response: z.object({ ok: z.literal(true) }),
+  handler: async ({ actor, params, body }) => {
+    await affiliates.changeAttribution(actor!, params.id, body);
+    return { ok: true as const };
+  },
+});
