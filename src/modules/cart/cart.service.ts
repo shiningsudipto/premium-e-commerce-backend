@@ -336,6 +336,8 @@ export async function setDetails(
     acceptsMarketing?: boolean;
     // affiliate referral from the storefront's cookie (spec §7.3)
     referral?: Record<string, unknown> | null;
+    // A/B assignments, so orders can be joined to variants (spec §5.1)
+    experiments?: Record<string, string> | null;
   },
 ) {
   return prisma.$transaction(async (tx) => {
@@ -351,6 +353,7 @@ export async function setDetails(
         notes: input.notes,
         acceptsMarketing: input.acceptsMarketing,
         referral: json(input.referral),
+        experiments: json(input.experiments),
         // a new address can change which methods apply
         ...(input.shippingAddress !== undefined ? { shippingRateId: null } : {}),
         version: { increment: 1 },

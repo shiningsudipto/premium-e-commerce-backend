@@ -7,6 +7,7 @@ import { env, isProduction } from "./config/env.js";
 import { authenticate } from "./core/authenticate.js";
 import { errorHandler, notFoundHandler } from "./core/error-handler.js";
 import { logger } from "./core/logger.js";
+import { rateLimiters } from "./core/rate-limit.js";
 import { correlationId, resolveMarket } from "./core/request-context.js";
 import { healthRouter } from "./modules/health/health.routes.js";
 import { routers } from "./routes.js";
@@ -60,6 +61,8 @@ export function createApp() {
   }
 
   app.use(authenticate);
+  // API keys share one per-key budget across every route they can reach
+  app.use((req, res, next) => (req.actor?.type === "apiKey" ? rateLimiters.publicApi(req, res, next) : next()));
   app.use(resolveMarket);
   for (const r of routers) app.use(r.basePath, r.router);
 

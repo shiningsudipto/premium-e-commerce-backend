@@ -4,14 +4,19 @@ import { z } from "zod";
 
 export const commissionRule = z
   .object({
-    type: z.enum(["percent", "fixed_per_item", "fixed_per_order"]),
+    // "tiered": the percent depends on the affiliate's attributed sales over the trailing period (Phase 4)
+    type: z.enum(["percent", "fixed_per_item", "fixed_per_order", "tiered"]),
     percent: z.number().min(0).max(100).optional(),
     amountMinor: z.number().int().min(0).optional(),
+    tiers: z
+      .array(z.object({ minSalesMinor: z.number().int().min(0), percent: z.number().min(0).max(100) }))
+      .min(1)
+      .optional(),
     appliesTo: z.enum(["all", "first_order", "returning"]).default("all"),
   })
   .refine(
-    (r) => (r.type === "percent" ? r.percent !== undefined : r.amountMinor !== undefined),
-    "percent rules need `percent`; fixed rules need `amountMinor`",
+    (r) => (r.type === "percent" ? r.percent !== undefined : r.type === "tiered" ? !!r.tiers?.length : r.amountMinor !== undefined),
+    "percent rules need `percent`; tiered rules need `tiers`; fixed rules need `amountMinor`",
   );
 export type CommissionRule = z.infer<typeof commissionRule>;
 
@@ -31,7 +36,19 @@ export type RuleRow = {
 
 export type CommissionLine = { orderLineId: string; productId: string; categoryIds: string[]; quantity: number; basisMinor: number };
 
-export type CommissionContext = { affiliateId: string; tierId: string | null; isFirstOrder: boolean; now: Date };
+export type CommissionContext = {
+  affiliateId: string;
+  tierId: string | null;
+  isFirstOrder: boolean;
+  now: Date;
+  // attributed sales over the trailing period, for "tiered" rules
+  periodSalesMinor?: number;
+};
+
+// Highest tier the period sales reach (0% below the first tier).
+export function tieredPercent(tiers: Array<{ minSalesMinor: number; percent: number }>, salesMinor: number) {
+  return [...tiers].sort((a, b) => b.minSalesMinor - a.minSalesMinor).find((t) => salesMinor >= t.minSalesMinor)?.percent ?? 0;
+}
 
 export type CommissionEntry = {
   orderLineId: string | null;
@@ -81,7 +98,8 @@ export function calculateCommission(lines: CommissionLine[], rules: RuleRow[], c
       perOrderRules.set(r.id, { rule: r, basis: (prev?.basis ?? 0) + line.basisMinor });
       continue;
     }
-    const amount = r.rule.type === "percent" ? Math.round((line.basisMinor * r.rule.percent!) / 100) : r.rule.amountMinor! * line.quantity;
+    const percent = r.rule.type === "tiered" ? tieredPercent(r.rule.tiers!, ctx.periodSalesMinor ?? 0) : r.rule.percent;
+    const amount = r.rule.type === "percent" || r.rule.type === "tiered" ? Math.round((line.basisMinor * percent!) / 100) : r.rule.amountMinor! * line.quantity;
     if (amount > 0) {
       entries.push({
         orderLineId: line.orderLineId,
@@ -129,4 +147,27 @@ export function reversalFractions(
   for (const l of lines) out.set(l.id, fraction);
   out.set(null, fraction);
   return out;
+}
+
+// Margin cap (spec §7.5): commission + discounts must leave the line at least cost plus the
+// minimum margin. "reduce" lowers the commission to what's left; "flag" keeps it and reports
+// the line for review. Lines without a store cost are left alone.
+export function applyMarginCap(
+  entries: CommissionEntry[],
+  lines: Array<{ orderLineId: string; quantity: number; netMinor: number; costMinor: number | null }>,
+  minMarginPercent: number,
+  behavior: "reduce" | "flag",
+): { entries: CommissionEntry[]; capped: Array<{ orderLineId: string; commissionMinor: number; allowedMinor: number }> } {
+  const capped: Array<{ orderLineId: string; commissionMinor: number; allowedMinor: number }> = [];
+  const out = entries.flatMap((e) => {
+    const line = e.orderLineId ? lines.find((l) => l.orderLineId === e.orderLineId) : undefined;
+    if (!line || line.costMinor === null) return [e];
+    const floor = Math.ceil(line.costMinor * line.quantity * (1 + minMarginPercent / 100));
+    const allowed = Math.max(0, line.netMinor - floor);
+    if (e.amountMinor <= allowed) return [e];
+    capped.push({ orderLineId: line.orderLineId, commissionMinor: e.amountMinor, allowedMinor: allowed });
+    if (behavior === "flag") return [e];
+    return allowed > 0 ? [{ ...e, amountMinor: allowed }] : [];
+  });
+  return { entries: out, capped };
 }

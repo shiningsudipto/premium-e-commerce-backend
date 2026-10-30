@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { idParam } from "../../contracts/common.js";
-import { ApiRouter } from "../../core/http.js";
+import { ApiRouter, HttpResult } from "../../core/http.js";
 import { cursorQuery } from "../../core/pagination.js";
+import { refundWithApproval } from "../approvals/approvals.service.js";
 import * as orders from "./orders.service.js";
 
 const orderStatus = z.enum(["DRAFT", "PENDING_PAYMENT", "PAID", "ON_HOLD", "PARTIALLY_FULFILLED", "FULFILLED", "DELIVERED", "COMPLETED", "CANCELLED"]);
@@ -35,7 +36,7 @@ export const adminOrdersRouter = new ApiRouter("/v1/admin/orders", "Orders")
     method: "post",
     path: "/:id/mark-paid",
     summary: "Record a manual payment as received (captures it)",
-    auth: "admin",
+    auth: "adminOrApiKey",
     permission: "orders.write",
     idempotency: "optional",
     params: idParam,
@@ -47,7 +48,7 @@ export const adminOrdersRouter = new ApiRouter("/v1/admin/orders", "Orders")
     method: "post",
     path: "/:id/fulfillments",
     summary: "Fulfill all remaining items, or the given lines (partial)",
-    auth: "admin",
+    auth: "adminOrApiKey",
     permission: "orders.fulfill",
     idempotency: "optional",
     params: idParam,
@@ -64,7 +65,7 @@ export const adminOrdersRouter = new ApiRouter("/v1/admin/orders", "Orders")
     method: "patch",
     path: "/fulfillments/:id",
     summary: "Advance a fulfillment (picking → packed → shipped → delivered) or set tracking",
-    auth: "admin",
+    auth: "adminOrApiKey",
     permission: "orders.fulfill",
     params: idParam,
     body: z.object({
@@ -92,7 +93,11 @@ export const adminOrdersRouter = new ApiRouter("/v1/admin/orders", "Orders")
         method: z.enum(["ORIGINAL", "MANUAL"]).optional(),
       })
       .refine((b) => b.amountMinor !== undefined || b.lines?.length, "Give an amount or lines"),
-    handler: ({ actor, params, body }) => orders.refund(actor!, params.id, body),
+    // above approvals.refund_threshold_minor the refund waits for a second approver (202)
+    handler: async ({ actor, params, body }) => {
+      const res = await refundWithApproval(actor!, params.id, body);
+      return res.executed ? res.order : new HttpResult(202, { approvalRequired: true, approval: res.approval });
+    },
   })
   .route({
     method: "post",

@@ -126,7 +126,21 @@ export async function cleanup() {
   await prisma.affiliateEarning.deleteMany({ where: { affiliateId: { in: affiliates } } });
   await prisma.affiliatePayout.deleteMany({ where: { affiliateId: { in: affiliates } } });
   await prisma.affiliateClickDaily.deleteMany({ where: { affiliateId: { in: affiliates } } });
+  await prisma.affiliatePayoutBatch.deleteMany({ where: { preparedBy: { in: staff } } });
   await prisma.affiliateProfile.deleteMany({ where: { id: { in: affiliates } } });
+  await prisma.affiliateTier.deleteMany({ where: { handle: { startsWith: run } } });
+  const assets = (await prisma.affiliateAsset.findMany({ where: { title: { contains: run } }, select: { id: true } })).map((a) => a.id);
+  await prisma.affiliateAssetDaily.deleteMany({ where: { assetId: { in: assets } } });
+  await prisma.affiliateAsset.deleteMany({ where: { id: { in: assets } } });
+  await prisma.experiment.deleteMany({ where: { key: { startsWith: run } } });
+  await prisma.workflowRule.deleteMany({ where: { name: { contains: run } } });
+  await prisma.approvalRequest.deleteMany({ where: { requestedBy: { in: staff } } });
+  const hooks = (await prisma.webhookSubscription.findMany({ where: { description: { contains: run } }, select: { id: true } })).map((w) => w.id);
+  await prisma.webhookSubscription.deleteMany({ where: { id: { in: hooks } } });
+  await prisma.searchSynonym.deleteMany({ where: { terms: { has: `${run}couch` } } });
+  await prisma.searchRedirect.deleteMany({ where: { query: { contains: run } } });
+  await prisma.searchRule.deleteMany({ where: { query: { contains: run } } });
+  await prisma.savedReport.deleteMany({ where: { ownerId: { in: staff } } });
   await prisma.promotion.deleteMany({ where: { name: { contains: run } } });
   await prisma.segment.deleteMany({ where: { handle: { startsWith: run } } });
   await prisma.page.deleteMany({ where: { handle: { startsWith: run } } });
@@ -136,6 +150,7 @@ export async function cleanup() {
   await prisma.cart.deleteMany({ where: { OR: [{ id: { in: carts } }, { customerId: { in: customerIds } }] } });
   await prisma.inventoryAdjustment.deleteMany({ where: { variantId: { in: variants.map((v) => v.id) } } });
   await prisma.redirect.deleteMany({ where: { fromPath: { contains: run } } });
+  await prisma.productRelation.deleteMany({ where: { OR: [{ productId: { in: productIds } }, { relatedId: { in: productIds } }] } });
   await prisma.product.deleteMany({ where: { id: { in: productIds } } });
   await prisma.refreshToken.deleteMany({ where: { subjectId: { in: [...staff, ...customerIds] } } });
   await prisma.customer.deleteMany({ where: { id: { in: customerIds } } });
@@ -145,6 +160,8 @@ export async function cleanup() {
   if (mongoose.connection.readyState === 1) {
     await mongoose.connection.db!.collection("audit_logs").deleteMany({ "actor.id": { $in: staff } });
     await mongoose.connection.db!.collection("affiliate_clicks").deleteMany({ affiliateId: { $in: affiliates } });
+    await mongoose.connection.db!.collection("analytics_events").deleteMany({ visitorId: { $regex: `^${run}` } });
+    await mongoose.connection.db!.collection("webhook_deliveries").deleteMany({ subscriptionId: { $in: hooks } });
   }
 }
 

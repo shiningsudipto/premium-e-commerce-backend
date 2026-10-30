@@ -103,6 +103,7 @@ export async function placeOrder(cartId: string, actor: Actor, input: { paymentP
           shippingMethod: { rateId: rate.id, name: rate.name, amountMinor: rate.amountMinor },
           notes: input.notes ?? cart.notes,
           promotions: cart.promotions.applied as unknown as Prisma.InputJsonValue,
+          experiments: (raw.experiments ?? undefined) as Prisma.InputJsonValue | undefined,
           placedAt: new Date(),
           lines: {
             create: cart.lines.map((l) => ({

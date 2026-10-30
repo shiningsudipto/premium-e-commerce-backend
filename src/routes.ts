@@ -1,4 +1,13 @@
 import type { ApiRouter } from "./core/http.js";
+import { adminAffiliateProgramRouter, affiliateGrowthRouter, payoutWebhooksRouter } from "./modules/affiliates/affiliates-growth.routes.js";
+import { approvalsRouter } from "./modules/approvals/approvals.routes.js";
+import { dashboardRouter } from "./modules/dashboard/dashboard.routes.js";
+import { adminExperimentsRouter, storeExperimentsRouter } from "./modules/experiments/experiments.routes.js";
+import { adminRecommendationsRouter, storeRecommendationsRouter } from "./modules/recommendations/recommendations.routes.js";
+import { reportBuilderRouter } from "./modules/reports/builder.routes.js";
+import { searchAdminRouter } from "./modules/search/search-admin.routes.js";
+import { webhooksRouter } from "./modules/webhooks/webhooks.routes.js";
+import { workflowsRouter } from "./modules/workflows/workflows.routes.js";
 import { adminAffiliatesRouter, adminAttributionRouter, affiliateDashboardRouter, storeAffiliateRouter } from "./modules/affiliates/affiliates.routes.js";
 import { adminPagesRouter, storePagesRouter } from "./modules/content/pages.routes.js";
 import { accountPrivacyRouter, adminPrivacyRouter } from "./modules/customers/privacy.routes.js";
@@ -49,8 +58,11 @@ export const routers: ApiRouter[] = [
   storeReturnsRouter,
   accountPrivacyRouter,
   storeAffiliateRouter,
+  storeRecommendationsRouter,
+  storeExperimentsRouter,
   // affiliate dashboard (spec §3.3)
   affiliateDashboardRouter,
+  affiliateGrowthRouter,
   // admin
   adminAuthRouter,
   staffRouter,
@@ -79,6 +91,17 @@ export const routers: ApiRouter[] = [
   adminPrivacyRouter,
   dataJobsRouter,
   reportsRouter,
+  // Phase 3–4
+  dashboardRouter,
+  searchAdminRouter,
+  adminRecommendationsRouter,
+  adminExperimentsRouter,
+  workflowsRouter,
+  approvalsRouter,
+  webhooksRouter,
+  adminAffiliateProgramRouter,
+  reportBuilderRouter,
   // inbound provider callbacks
   paymentWebhooksRouter,
+  payoutWebhooksRouter,
 ];

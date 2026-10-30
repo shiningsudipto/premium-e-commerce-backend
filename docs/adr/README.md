@@ -12,3 +12,4 @@
 | [0008](0008-module-layout.md)              | Module layout: routes + service + schemas                                      | Accepted |
 | [0009](0009-phase-2-product-defaults.md)   | Defaults for D5, D7–D9, D20–D23, configurable as settings                      | Accepted |
 | [0010](0010-phase-2-design-notes.md)       | Phase 2 design notes (promotions, affiliates, returns, pages, themes, privacy) | Accepted |
+| [0011](0011-phase-3-4-design-notes.md)     | Phase 3–4 design notes and skipped scope                                       | Accepted |

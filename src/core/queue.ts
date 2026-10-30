@@ -21,6 +21,11 @@ export const queueNames = {
   reviewRequest: "reviews.request",
   privacyDeletion: "customers.process-deletions",
   dataJob: "data.run-job",
+  analyticsEvents: "analytics.events",
+  webhookDelivery: "webhooks.deliver",
+  affiliateTiers: "affiliate.evaluate-tiers",
+  affiliateFraud: "affiliate.detect-fraud",
+  scheduledReports: "reports.send-scheduled",
 } as const;
 
 let boss: PgBoss | undefined;

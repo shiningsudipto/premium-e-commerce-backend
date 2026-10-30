@@ -133,6 +133,8 @@ model Cart {
   promotionCodes      String[]   @default([])
   // affiliate referral from the storefront cookie: { first?: {code, clickedAt}, last?: {code, clickedAt, subId} }
   referral            Json?
+  // A/B assignments from the storefront: { experimentKey: variantKey }
+  experiments         Json?
   // consent for abandoned-cart emails
   acceptsMarketing    Boolean    @default(false)
   abandonedNotifiedAt DateTime?
@@ -203,6 +205,7 @@ model Order {
   attribution        Json?
   // applied promotions snapshot: [{ promotionId, name, code, amountMinor }]
   promotions         Json                  @default("[]")
+  experiments        Json?
   deliveredAt        DateTime?
   version            Int                   @default(0)
   createdAt          DateTime              @default(now())

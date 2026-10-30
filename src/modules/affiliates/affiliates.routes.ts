@@ -66,7 +66,12 @@ export const storeAffiliateRouter = new ApiRouter("/v1/store/affiliate", "Store 
     flag: FLAG,
     rateLimit: "search",
     status: 202,
-    body: z.object({ code: z.string().min(1).max(60), subId: z.string().max(100).nullish(), path: z.string().max(500).nullish() }),
+    body: z.object({
+      code: z.string().min(1).max(60),
+      subId: z.string().max(100).nullish(),
+      assetId: z.string().max(60).nullish(),
+      path: z.string().max(500).nullish(),
+    }),
     response: z.object({ valid: z.boolean() }),
     handler: ({ body, req }) => affiliates.recordClick({ ...body, ip: req.ip, userAgent: req.header("user-agent") }),
   });

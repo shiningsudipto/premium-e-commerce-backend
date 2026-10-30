@@ -3,7 +3,14 @@ import { env } from "../config/env.js";
 import { logger } from "../core/logger.js";
 
 // NotificationSender adapter (spec §11.4). Email only in Phase 1.
-export type OutgoingEmail = { to: string; subject: string; html: string; text: string; fromName?: string };
+export type OutgoingEmail = {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  fromName?: string;
+  attachments?: Array<{ filename: string; content: string; contentType?: string }>;
+};
 
 export interface NotificationSender {
   sendEmail(message: OutgoingEmail): Promise<{ id?: string }>;
@@ -24,7 +31,14 @@ class SmtpSender implements NotificationSender {
   }
 
   async sendEmail(m: OutgoingEmail) {
-    const info = await this.transport.sendMail({ from: fromHeader(m.fromName), to: m.to, subject: m.subject, html: m.html, text: m.text });
+    const info = await this.transport.sendMail({
+      from: fromHeader(m.fromName),
+      to: m.to,
+      subject: m.subject,
+      html: m.html,
+      text: m.text,
+      attachments: m.attachments,
+    });
     return { id: info.messageId };
   }
 

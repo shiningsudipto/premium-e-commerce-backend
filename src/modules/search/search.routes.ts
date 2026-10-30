@@ -12,7 +12,7 @@ export const searchRouter = new ApiRouter("/v1/store/search", "Store search")
     auth: "public",
     rateLimit: "search",
     query: listingQuery,
-    response: listingResponse.extend({ query: z.string(), suggestions: z.array(z.string()) }),
+    response: listingResponse.extend({ query: z.string(), suggestions: z.array(z.string()), redirect: z.string().nullable() }),
     handler: ({ query, ctx, actor }) => {
       if (!query.q) throw new DomainError("VALIDATION_FAILED", "q is required");
       return search.search({ ...query, q: query.q }, ctx, actor);

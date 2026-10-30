@@ -486,6 +486,23 @@ export async function updateFulfillment(
 
 // ── Refunds, cancellation, holds ─────────────────────────────────────────────
 
+// Amount a refund request comes to: as given, or each line's share of its total (+ tax when
+// exclusive). Also used to decide whether a refund needs a second approver.
+export function refundAmountFor(
+  order: { taxInclusive: boolean; lines: OrderLine[] },
+  input: { amountMinor?: number; lines?: Array<{ orderLineId: string; quantity: number }> },
+) {
+  const lineAmount = (input.lines ?? []).reduce((sum, r) => {
+    const line = order.lines.find((l) => l.id === r.orderLineId);
+    if (!line) throw new DomainError("BAD_REQUEST", "Unknown order line");
+    if (r.quantity > line.quantity - line.refundedQuantity)
+      throw new DomainError("BAD_REQUEST", `Only ${line.quantity - line.refundedQuantity} of ${line.skuSnapshot} can be refunded`);
+    const gross = line.totalMinor + (order.taxInclusive ? 0 : line.taxMinor);
+    return sum + Math.round((gross * r.quantity) / line.quantity);
+  }, 0);
+  return input.amountMinor ?? lineAmount;
+}
+
 export async function refund(
   actor: Actor,
   orderId: string,
@@ -502,16 +519,7 @@ export async function refund(
   const payment = pre.payments.find((p) => ["CAPTURED", "PARTIALLY_REFUNDED"].includes(p.status));
   if (!payment) throw new DomainError("CONFLICT", "Nothing has been captured on this order; cancel it instead");
 
-  // amount from the lines unless given: the line's share of its total (+ tax when exclusive)
-  const lineAmount = (input.lines ?? []).reduce((sum, r) => {
-    const line = pre.lines.find((l) => l.id === r.orderLineId);
-    if (!line) throw new DomainError("BAD_REQUEST", "Unknown order line");
-    if (r.quantity > line.quantity - line.refundedQuantity)
-      throw new DomainError("BAD_REQUEST", `Only ${line.quantity - line.refundedQuantity} of ${line.skuSnapshot} can be refunded`);
-    const gross = line.totalMinor + (pre.taxInclusive ? 0 : line.taxMinor);
-    return sum + Math.round((gross * r.quantity) / line.quantity);
-  }, 0);
-  const amountMinor = input.amountMinor ?? lineAmount;
+  const amountMinor = refundAmountFor(pre, input);
   if (amountMinor <= 0) throw new DomainError("BAD_REQUEST", "Refund amount must be positive");
   if (amountMinor > payment.capturedMinor - payment.refundedMinor) {
     throw new DomainError("REFUND_EXCEEDS_CAPTURED", "Refund is larger than the amount still captured", {

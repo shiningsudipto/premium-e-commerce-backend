@@ -14,6 +14,8 @@ export type ListingSort = "featured" | "newest" | "price_asc" | "price_desc" | "
 
 export type ListingQuery = {
   q?: string;
+  // search tuning prepared by the search module: synonym-expanded tsquery and merchandising rules
+  search?: { tsquery: string | null; pinnedIds: string[]; boostedIds: string[]; hiddenIds: string[] };
   category?: string;
   collection?: string;
   minPrice?: number;
@@ -93,8 +95,14 @@ async function scopeFor(query: ListingQuery, channelId: string): Promise<Scope> 
   }
 
   if (query.q) {
-    where.push(sql`(p."searchVector" @@ websearch_to_tsquery('simple', ${query.q}) OR p."title" % ${query.q})`);
-    rank = sql`(ts_rank(p."searchVector", websearch_to_tsquery('simple', ${query.q})) + similarity(p."title", ${query.q}))`;
+    const t = query.search;
+    const tsq = t?.tsquery ? sql`to_tsquery('simple', ${t.tsquery})` : sql`websearch_to_tsquery('simple', ${query.q})`;
+    const pinned = t?.pinnedIds ?? [];
+    // pinned products show for the query even if their text doesn't match
+    where.push(sql`(p."searchVector" @@ ${tsq} OR p."title" % ${query.q} OR p."id" = ANY(${pinned}::text[]))`);
+    if (t?.hiddenIds.length) where.push(sql`NOT (p."id" = ANY(${t.hiddenIds}::text[]))`);
+    rank = sql`(CASE WHEN array_position(${pinned}::text[], p."id") IS NOT NULL THEN 1000 - array_position(${pinned}::text[], p."id")
+      ELSE ts_rank(p."searchVector", ${tsq}) + similarity(p."title", ${query.q}) + CASE WHEN p."id" = ANY(${t?.boostedIds ?? []}::text[]) THEN 1 ELSE 0 END END)`;
   }
 
   return { where: Prisma.join(where, " AND "), position, rank };

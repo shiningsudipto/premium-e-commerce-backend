@@ -81,6 +81,7 @@ export const cartRouter = new ApiRouter("/v1/store/carts", "Store cart")
       notes: z.string().max(1000).nullish(),
       acceptsMarketing: z.boolean().optional(),
       referral: referralInput.nullish(),
+      experiments: z.record(z.string().max(60), z.string().max(60)).nullish(),
     }),
     response: cartView,
     handler: ({ actor, params, body }) => cart.setDetails(params.id, actor!, body),

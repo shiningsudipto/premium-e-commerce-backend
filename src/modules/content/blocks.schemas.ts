@@ -170,6 +170,8 @@ export const blockSettings = z
       })
       .optional(),
     schedule: z.object({ startsAt: z.iso.datetime().optional(), endsAt: z.iso.datetime().optional() }).optional(),
+    // A/B test any section (spec §5.1): render only for visitors in this variant
+    experiment: z.object({ key: z.string(), variant: z.string() }).optional(),
   })
   .default({});
 

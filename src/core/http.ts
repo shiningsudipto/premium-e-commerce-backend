@@ -53,6 +53,13 @@ export type RouteDef<B extends ZodType | undefined = undefined, Q extends ZodTyp
 
 export type RegisteredRoute = { method: Method; fullPath: string; tag: string; def: RouteDef<any, any, any> };
 
+export class HttpResult {
+  constructor(
+    readonly status: number,
+    readonly body: unknown,
+  ) {}
+}
+
 // Every route registers here; the OpenAPI document is generated from this list.
 export const routeRegistry: RegisteredRoute[] = [];
 
@@ -113,6 +120,8 @@ export class ApiRouter {
           req,
           res,
         });
+        // a handler can answer with another status (e.g. 202 when an action waits for approval)
+        if (result instanceof HttpResult) return { status: result.status, body: result.body };
         return { status: def.status ?? (def.method === "post" ? 201 : 200), body: serialize(def, result) };
       };
 

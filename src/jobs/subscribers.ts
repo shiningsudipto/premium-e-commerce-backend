@@ -11,6 +11,8 @@ import { mongoReady } from "../mongo/connection.js";
 import { AuditLogModel } from "../mongo/models.js";
 import { createEarningsForOrder, reverseForOrder, startHoldForOrder } from "../modules/affiliates/affiliates.service.js";
 import { sendTemplatedEmail } from "../modules/notifications/notifications.service.js";
+import { fanOut, PUBLIC_EVENTS } from "../modules/webhooks/webhooks.service.js";
+import { runForEvent, TRIGGERS } from "../modules/workflows/workflows.service.js";
 import { formatOrderNumber } from "../modules/orders/orders.service.js";
 import { manualPaymentProvider } from "../adapters/payment-manual.js";
 
@@ -306,7 +308,33 @@ export async function sendReviewRequest(orderId: string) {
   });
 }
 
-export const subscribers: Subscriber[] = [auditToMongo, revalidateStorefront, customerEmails, affiliateEarnings, lifecycleEmails];
+// ── Workflow rules (spec §10.4) and outbound webhooks (spec §11.3) ───────────
+
+const workflowRules: Subscriber = {
+  name: "workflow-rules",
+  events: [...TRIGGERS],
+  async handle(event) {
+    await runForEvent(event);
+  },
+};
+
+const outboundWebhooks: Subscriber = {
+  name: "outbound-webhooks",
+  events: [...PUBLIC_EVENTS],
+  async handle(event) {
+    await fanOut(event);
+  },
+};
+
+export const subscribers: Subscriber[] = [
+  auditToMongo,
+  revalidateStorefront,
+  customerEmails,
+  affiliateEarnings,
+  lifecycleEmails,
+  workflowRules,
+  outboundWebhooks,
+];
 
 export function subscribersFor(type: string): Subscriber[] {
   return subscribers.filter((s) => (typeof s.events === "function" ? s.events(type) : s.events.includes(type)));

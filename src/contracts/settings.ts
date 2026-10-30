@@ -85,6 +85,13 @@ export const settingsRegistry = defineSettings({
     permission: "settings.write",
     description: "Shortest query the search endpoints accept.",
   },
+  "search.stop_words": {
+    schema: z.array(z.string().min(1).max(30)).max(200),
+    default: [],
+    scopes: ["global"],
+    permission: "search.write",
+    description: 'Words ignored in search queries (e.g. "the", "for").',
+  },
   "notifications.from_name": {
     schema: z.string().min(1),
     default: "Premium EC",
@@ -257,6 +264,80 @@ export const settingsRegistry = defineSettings({
     scopes: ["global"],
     permission: "affiliates.manage",
     description: "What happens to a suspended affiliate's pending earnings.",
+  },
+
+  // ── Affiliate growth (spec §7, Phase 3–4) ──
+  "affiliate.code_beats_cookie": {
+    schema: z.boolean(),
+    default: true,
+    scopes: ["global"],
+    permission: "affiliates.commission.write",
+    description: "When an order has an affiliate coupon code and a different affiliate's referral cookie, the code wins.",
+  },
+  "affiliate.tier_period_days": {
+    schema: z.number().int().min(7).max(365),
+    default: 90,
+    scopes: ["global"],
+    permission: "affiliates.commission.write",
+    description: "Trailing period of attributed sales used for automatic tier changes and period-based commission tiers.",
+  },
+  "affiliate.margin_cap_enabled": {
+    schema: z.boolean(),
+    default: false,
+    scopes: ["global"],
+    permission: "affiliates.commission.write",
+    description: "Stop commission and discounts from pushing a line below cost plus the minimum margin.",
+  },
+  "affiliate.margin_min_percent": {
+    schema: z.number().min(0).max(500),
+    default: 10,
+    scopes: ["global"],
+    permission: "affiliates.commission.write",
+    description: "Minimum margin over store cost (percent of cost) the margin cap protects.",
+  },
+  "affiliate.margin_cap_behavior": {
+    schema: z.enum(["reduce", "flag"]),
+    default: "reduce",
+    scopes: ["global"],
+    permission: "affiliates.commission.write",
+    description: "reduce: lower the commission to the cap. flag: pay it in full and add the order to the fraud review queue.",
+  },
+  "affiliate.payout_schedule": {
+    schema: z.enum(["weekly", "monthly", "on_request"]),
+    default: "monthly",
+    scopes: ["global"],
+    permission: "affiliates.commission.write",
+    description: "on_request lets affiliates ask for a payout; weekly/monthly payouts are batched by staff.",
+  },
+  "affiliate.fraud_refund_rate": {
+    schema: z.number().min(0).max(1),
+    default: 0.3,
+    scopes: ["global"],
+    permission: "affiliates.manage",
+    description: "Flag affiliates whose attributed orders in the last 30 days are refunded at this rate or more (min 5 orders).",
+  },
+  "affiliate.fraud_click_spike": {
+    schema: z.number().int().min(10),
+    default: 500,
+    scopes: ["global"],
+    permission: "affiliates.manage",
+    description: "Flag an affiliate with at least this many clicks in a day and no conversions.",
+  },
+
+  // ── Approvals, webhooks (spec §10.4, §11.3) ──
+  "approvals.refund_threshold_minor": {
+    schema: z.number().int().min(0).nullable(),
+    default: null,
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Refunds above this amount (minor units) need a second staff member to approve. Empty disables.",
+  },
+  "webhooks.max_failures": {
+    schema: z.number().int().min(1).max(100),
+    default: 15,
+    scopes: ["global"],
+    permission: "webhooks.manage",
+    description: "Consecutive failed deliveries before a webhook subscription is disabled.",
   },
 });
 

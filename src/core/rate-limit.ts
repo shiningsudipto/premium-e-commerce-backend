@@ -62,6 +62,8 @@ export const rateLimiters = {
   search: limiter("search", 60_000, 120),
   promotions: limiter("promotions", 60_000, 30),
   payouts: limiter("payouts", 60 * 60_000, 10),
+  // every request made with an API key (public API, spec §11.4)
+  publicApi: limiter("public-api", 60_000, 600),
 } satisfies Record<string, RequestHandler>;
 
 export type RateLimitClass = keyof typeof rateLimiters;

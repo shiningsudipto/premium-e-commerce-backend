@@ -1,7 +1,7 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { mongoReady } from "../../mongo/connection.js";
-import { SearchLogModel } from "../../mongo/models.js";
+import { AnalyticsEventModel, SearchLogModel } from "../../mongo/models.js";
 
 // Reports (spec §6.12) are read queries over Postgres; search reports read Mongo. As data
 // grows these move to a read replica or materialized views without changing the endpoints.
@@ -174,4 +174,22 @@ export async function affiliates(r: Range) {
       refundRate: n(x.orders) ? n(x.refunded) / n(x.orders) : 0,
     })),
   };
+}
+
+// Funnel (spec §6.12): distinct visitors per step from the analytics beacon (Mongo), orders
+// from Postgres. Steps a visitor skipped still count where they were seen.
+export async function funnel(r: Range) {
+  const steps = ["page_view", "product_view", "add_to_cart", "checkout_started"] as const;
+  const counts = mongoReady()
+    ? await AnalyticsEventModel.aggregate<{ _id: string; visitors: number }>([
+        { $match: { type: { $in: [...steps] }, occurredAt: { $gte: r.from, $lte: r.to } } },
+        { $group: { _id: { type: "$type", visitor: "$visitorId" } } },
+        { $group: { _id: "$_id.type", visitors: { $sum: 1 } } },
+      ])
+    : [];
+  const orders = await prisma.order.count({ where: { placedAt: { gte: r.from, lte: r.to }, status: { notIn: ["CANCELLED", "DRAFT"] } } });
+  const rows = steps.map((s) => ({ step: s as string, visitors: counts.find((c) => c._id === s)?.visitors ?? 0 }));
+  rows.push({ step: "order_placed", visitors: orders });
+  const top = rows[0]!.visitors;
+  return { available: mongoReady(), steps: rows.map((row) => ({ ...row, ofFirstStep: top ? row.visitors / top : null })) };
 }

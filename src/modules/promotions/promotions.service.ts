@@ -119,12 +119,18 @@ export async function evaluateCart(
   options: { includeInactive?: boolean; onlyPromotionIds?: string[] } = {},
 ): Promise<CartPromotions> {
   const codes = [...new Set(input.codes.map(normalizeCode))];
-  const [{ automatic, codeRows }, facts, mode, referral] = await Promise.all([
+  const [{ automatic, codeRows }, facts, mode] = await Promise.all([
     candidates(db, codes),
     productFacts([...new Set(input.lines.map((l) => l.productId))]),
     settings.get("promotions.evaluation_order"),
-    resolveReferral(input.referral, { customerId: input.customerId, email: input.email }),
   ]);
+  // an affiliate coupon code (spec §7.2) attributes the order as well as discounting it
+  const coupon = codeRows.find((c) => c.affiliateId && c.isActive && c.promotion.type === "CODE" && c.promotion.status === "ACTIVE");
+  const referral = await resolveReferral(
+    input.referral,
+    { customerId: input.customerId, email: input.email },
+    coupon ? { affiliateId: coupon.affiliateId!, code: coupon.code } : null,
+  );
 
   let promotions = [...automatic.map((p) => toEngine(p)), ...codeRows.filter((c) => c.promotion.type === "CODE").map((c) => toEngine(c.promotion, c))];
   if (options.onlyPromotionIds) {

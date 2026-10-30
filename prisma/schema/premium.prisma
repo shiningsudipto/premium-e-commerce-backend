@@ -1,0 +1,254 @@
+// ── Search tuning (spec §5.4) ──
+
+model SearchSynonym {
+  id        String   @id @default(cuid())
+  // all terms are interchangeable: ["sofa", "couch", "settee"]
+  terms     String[]
+  createdAt DateTime @default(now())
+}
+
+// A query that should go straight to a page instead of results ("returns" → /pages/returns).
+model SearchRedirect {
+  id        String   @id @default(cuid())
+  query     String   @unique
+  target    String
+  createdAt DateTime @default(now())
+}
+
+// Per-query merchandising: pinned products first (in order), boosted products ranked higher.
+model SearchRule {
+  id         String   @id @default(cuid())
+  query      String   @unique
+  pinnedIds  String[]
+  boostedIds String[]
+  hiddenIds  String[]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+// ── Recommendations (spec §6.2 related products) ──
+
+enum RelationKind {
+  RELATED
+  COMPLETE_THE_LOOK
+  UPSELL
+}
+
+model ProductRelation {
+  productId String
+  relatedId String
+  kind      RelationKind @default(RELATED)
+  position  Int          @default(0)
+
+  @@id([productId, relatedId, kind])
+  @@index([productId, kind])
+}
+
+// ── A/B testing (spec §5.1) ──
+
+enum ExperimentStatus {
+  DRAFT
+  RUNNING
+  STOPPED
+}
+
+model Experiment {
+  id             String           @id @default(cuid())
+  key            String           @unique
+  name           String
+  status         ExperimentStatus @default(DRAFT)
+  // [{ key: "control", weight: 50 }, { key: "b", weight: 50 }]
+  variants       Json
+  // share of eligible traffic that enters the experiment (0–100)
+  trafficPercent Int              @default(100)
+  startedAt      DateTime?
+  stoppedAt      DateTime?
+  version        Int              @default(0)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+}
+
+// ── Workflow rules and approvals (spec §10.4) ──
+
+model WorkflowRule {
+  id         String        @id @default(cuid())
+  name       String
+  // event type that triggers the rule, e.g. "order.placed"
+  trigger    String
+  // { match: "all" | "any", conditions: [{ field, op, value }] }
+  conditions Json          @default("{}")
+  // [{ type: "tag_order", tag }, ...]
+  actions    Json
+  isActive   Boolean       @default(true)
+  runs       WorkflowRun[]
+  version    Int           @default(0)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@index([trigger, isActive])
+}
+
+model WorkflowRun {
+  id        String       @id @default(cuid())
+  ruleId    String
+  rule      WorkflowRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  eventId   String
+  matched   Boolean
+  // per action: { type, ok, error? }
+  result    Json         @default("[]")
+  createdAt DateTime     @default(now())
+
+  @@unique([ruleId, eventId])
+  @@index([ruleId, createdAt])
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+// Second-approver requests (spec §10.4): a sensitive action waits for another staff member.
+model ApprovalRequest {
+  id          String         @id @default(cuid())
+  // "order.refund"
+  action      String
+  entityType  String
+  entityId    String
+  payload     Json
+  reason      String?
+  status      ApprovalStatus @default(PENDING)
+  requestedBy String
+  decidedBy   String?
+  decidedAt   DateTime?
+  // what executing it produced (or the error)
+  result      Json?
+  createdAt   DateTime       @default(now())
+
+  @@index([status, createdAt])
+}
+
+// ── Outbound webhooks (spec §11.3) ──
+
+model WebhookSubscription {
+  id                  String    @id @default(cuid())
+  url                 String
+  description         String?
+  events              String[]
+  // HMAC signing secret, encrypted at rest
+  secret              String
+  isActive            Boolean   @default(true)
+  consecutiveFailures Int       @default(0)
+  disabledAt          DateTime?
+  disabledReason      String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+}
+
+// ── Affiliate growth (spec §7) ──
+
+model AffiliatePayoutBatch {
+  id         String            @id @default(cuid())
+  status     PayoutStatus      @default(DRAFT)
+  currency   String            @db.Char(3)
+  totalMinor Int
+  preparedBy String?
+  approvedBy String?
+  approvedAt DateTime?
+  payouts    AffiliatePayout[]
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+}
+
+model AffiliatePayoutMethod {
+  id          String           @id @default(cuid())
+  affiliateId String
+  affiliate   AffiliateProfile @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
+  // "bank" | "mobile_wallet"
+  type        String
+  // provider/network name, e.g. "bKash", "City Bank"
+  label       String
+  // account details, encrypted at rest; only the Owner sees them in full (spec §7.6)
+  details     String
+  // shown to everyone else: "•••• 4821"
+  masked      String
+  isDefault   Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+
+  @@index([affiliateId])
+}
+
+enum FraudFlagKind {
+  SELF_REFERRAL
+  HIGH_REFUND_RATE
+  CLICK_SPIKE
+  MARGIN_CAP
+  COUPON_LEAK
+  OTHER
+}
+
+enum FraudFlagStatus {
+  OPEN
+  DISMISSED
+  CONFIRMED
+}
+
+model AffiliateFraudFlag {
+  id          String           @id @default(cuid())
+  affiliateId String
+  affiliate   AffiliateProfile @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
+  kind        FraudFlagKind
+  status      FraudFlagStatus  @default(OPEN)
+  orderId     String?
+  details     Json             @default("{}")
+  resolvedBy  String?
+  resolvedAt  DateTime?
+  note        String?
+  createdAt   DateTime         @default(now())
+
+  @@index([status, createdAt])
+  @@index([affiliateId, kind, status])
+}
+
+model AffiliateAsset {
+  id        String   @id @default(cuid())
+  title     String
+  // "banner" | "image" | "copy"
+  kind      String
+  mediaId   String?
+  body      String?
+  productId String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Asset analytics (spec Phase 4): downloads per affiliate and day; clicks and conversions
+// come from links tagged with the asset.
+model AffiliateAssetDaily {
+  assetId     String
+  affiliateId String
+  day         DateTime @db.Date
+  downloads   Int      @default(0)
+  clicks      Int      @default(0)
+
+  @@id([assetId, affiliateId, day])
+}
+
+// ── Custom report builder (spec §6.12) ──
+
+model SavedReport {
+  id         String    @id @default(cuid())
+  name       String
+  // "orders" | "order_lines" | "customers"
+  source     String
+  definition Json
+  // "daily" | "weekly" | null
+  schedule   String?
+  recipients String[]
+  ownerId    String
+  lastRunAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+}

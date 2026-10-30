@@ -16,7 +16,7 @@ import { AffiliateClickModel } from "../../mongo/models.js";
 import { productFacts } from "../catalog/taxonomy.service.js";
 import { validateCustomFields } from "../custom-fields/custom-fields.service.js";
 import { addEntry as addStoreCredit } from "../store-credit/store-credit.service.js";
-import { calculateCommission, commissionRule, reversalFractions, RULE_SCOPES, type RuleRow } from "./affiliates.engine.js";
+import { applyMarginCap, calculateCommission, commissionRule, reversalFractions, RULE_SCOPES, type RuleRow } from "./affiliates.engine.js";
 import { affiliateStates, payoutStates } from "./affiliates.states.js";
 
 type Tx = Prisma.TransactionClient;
@@ -27,61 +27,105 @@ export const normalizeRefCode = (code: string) => code.trim().toUpperCase();
 
 // ── Attribution (spec §7.3) ──────────────────────────────────────────────────
 
-const click = z.object({ code: z.string().min(1).max(60), clickedAt: z.coerce.date().optional(), subId: z.string().max(100).nullish() });
+const click = z.object({
+  code: z.string().min(1).max(60),
+  clickedAt: z.coerce.date().optional(),
+  subId: z.string().max(100).nullish(),
+  // marketing asset the link came from (asset analytics)
+  assetId: z.string().max(60).nullish(),
+});
 // The storefront keeps first and last referral in an httpOnly cookie and sends both.
 export const referralInput = z.object({ first: click.optional(), last: click.optional() });
+
+type RejectReason = "UNKNOWN_CODE" | "AFFILIATE_INACTIVE" | "EXPIRED" | "SELF_REFERRAL" | "EXISTING_CUSTOMER";
 
 export type ResolvedReferral = {
   affiliateId: string | null;
   tierId: string | null;
   code: string;
   subId: string | null;
+  assetId: string | null;
   clickedAt: string;
   model: "last_click" | "first_click";
-  source: "link";
-  rejectedReason: "UNKNOWN_CODE" | "AFFILIATE_INACTIVE" | "EXPIRED" | "SELF_REFERRAL" | "EXISTING_CUSTOMER" | null;
+  // "code": an affiliate coupon code (spec §7.2)
+  source: "link" | "code";
+  rejectedReason: RejectReason | null;
+  // the affiliate a rejected referral pointed at (self-referral attempts go to the fraud queue)
+  rejectedAffiliateId?: string | null;
 };
 
-export async function resolveReferral(raw: unknown, buyer: { customerId: string | null; email: string | null }): Promise<ResolvedReferral | null> {
-  if (!raw) return null;
+type Buyer = { customerId: string | null; email: string | null };
+type AffiliateWithCustomer = { id: string; status: string; tierId: string | null; customerId: string; customer: { email: string | null } };
+
+// Status, self-referral and new-customer checks shared by links and coupon codes.
+async function checkAffiliate(affiliate: AffiliateWithCustomer, buyer: Buyer): Promise<RejectReason | null> {
+  if (affiliate.status !== "ACTIVE") return "AFFILIATE_INACTIVE";
+  // self-referral: same account or same email (spec §7.3)
+  const email = buyer.email?.toLowerCase() ?? null;
+  if (buyer.customerId === affiliate.customerId || (email && affiliate.customer.email?.toLowerCase() === email)) return "SELF_REFERRAL";
+  if (await settings.get("affiliate.new_customers_only")) {
+    const who = [...(buyer.customerId ? [{ customerId: buyer.customerId }] : []), ...(email ? [{ email }] : [])];
+    if (who.length && (await prisma.order.count({ where: { OR: who, status: { notIn: ["CANCELLED", "DRAFT"] } } })) > 0) return "EXISTING_CUSTOMER";
+  }
+  return null;
+}
+
+async function fromCookie(raw: unknown, buyer: Buyer, model: ResolvedReferral["model"]): Promise<ResolvedReferral | null> {
   const parsed = referralInput.safeParse(raw);
-  if (!parsed.success || !(await isEnabled("affiliates"))) return null;
-  const model = await settings.get("affiliate.attribution_model");
+  if (!parsed.success) return null;
   const chosen = model === "first_click" ? (parsed.data.first ?? parsed.data.last) : (parsed.data.last ?? parsed.data.first);
   if (!chosen) return null;
-
   const clickedAt = chosen.clickedAt ?? new Date();
-  const base = { code: normalizeRefCode(chosen.code), subId: chosen.subId ?? null, clickedAt: clickedAt.toISOString(), model, source: "link" as const };
-  const reject = (reason: NonNullable<ResolvedReferral["rejectedReason"]>, tierId: string | null = null): ResolvedReferral => ({
+  const base = {
+    code: normalizeRefCode(chosen.code),
+    subId: chosen.subId ?? null,
+    assetId: chosen.assetId ?? null,
+    clickedAt: clickedAt.toISOString(),
+    model,
+    source: "link" as const,
+  };
+  const reject = (reason: RejectReason, affiliate?: { id: string; tierId: string | null }): ResolvedReferral => ({
     ...base,
     affiliateId: null,
-    tierId,
+    tierId: affiliate?.tierId ?? null,
     rejectedReason: reason,
+    rejectedAffiliateId: affiliate?.id ?? null,
   });
 
   const cookieDays = await settings.get("affiliate.cookie_days");
   if (Date.now() - clickedAt.getTime() > cookieDays * 86400_000) return reject("EXPIRED");
-
   const link = await prisma.affiliateLink.findUnique({
     where: { code: base.code },
-    include: { affiliate: { include: { customer: { select: { id: true, email: true, phone: true } } } } },
+    include: { affiliate: { include: { customer: { select: { email: true } } } } },
   });
   if (!link || link.status !== "ACTIVE") return reject("UNKNOWN_CODE");
-  const affiliate = link.affiliate;
-  if (affiliate.status !== "ACTIVE") return reject("AFFILIATE_INACTIVE");
+  const problem = await checkAffiliate(link.affiliate, buyer);
+  if (problem) return reject(problem, link.affiliate);
+  return { ...base, affiliateId: link.affiliate.id, tierId: link.affiliate.tierId, rejectedReason: null };
+}
 
-  // self-referral: same account or same email (spec §7.3)
-  const email = buyer.email?.toLowerCase() ?? null;
-  if (buyer.customerId === affiliate.customerId || (email && affiliate.customer.email?.toLowerCase() === email))
-    return reject("SELF_REFERRAL", affiliate.tierId);
+async function fromCoupon(coupon: { affiliateId: string; code: string }, buyer: Buyer, model: ResolvedReferral["model"]): Promise<ResolvedReferral | null> {
+  const affiliate = await prisma.affiliateProfile.findUnique({ where: { id: coupon.affiliateId }, include: { customer: { select: { email: true } } } });
+  if (!affiliate) return null;
+  const base = { code: coupon.code, subId: null, assetId: null, clickedAt: new Date().toISOString(), model, source: "code" as const, tierId: affiliate.tierId };
+  const problem = await checkAffiliate(affiliate, buyer);
+  if (problem) return { ...base, affiliateId: null, rejectedReason: problem, rejectedAffiliateId: affiliate.id };
+  return { ...base, affiliateId: affiliate.id, rejectedReason: null };
+}
 
-  if (await settings.get("affiliate.new_customers_only")) {
-    const who = [...(buyer.customerId ? [{ customerId: buyer.customerId }] : []), ...(email ? [{ email }] : [])];
-    if (who.length && (await prisma.order.count({ where: { OR: who, status: { notIn: ["CANCELLED", "DRAFT"] } } })) > 0) {
-      return reject("EXISTING_CUSTOMER", affiliate.tierId);
-    }
-  }
-  return { ...base, affiliateId: affiliate.id, tierId: affiliate.tierId, rejectedReason: null };
+// Resolves who gets credit (spec §7.3): the referral cookie (last or first click) and/or an
+// affiliate coupon code; when both point at different affiliates the code wins by default
+// (`affiliate.code_beats_cookie`).
+export async function resolveReferral(raw: unknown, buyer: Buyer, coupon?: { affiliateId: string; code: string } | null): Promise<ResolvedReferral | null> {
+  if ((!raw && !coupon) || !(await isEnabled("affiliates"))) return null;
+  const model = await settings.get("affiliate.attribution_model");
+  const cookie = raw ? await fromCookie(raw, buyer, model) : null;
+  const code = coupon ? await fromCoupon(coupon, buyer, model) : null;
+  if (!code) return cookie;
+  if (!cookie) return code;
+  if (!code.affiliateId) return cookie.affiliateId ? cookie : code;
+  if (!cookie.affiliateId) return code;
+  return (await settings.get("affiliate.code_beats_cookie")) ? code : cookie;
 }
 
 // Snapshot written onto the order at placement; later rule changes don't alter it.
@@ -92,7 +136,19 @@ export async function attributeOrder(tx: Tx, who: Who, orderId: string, referral
     data: { affiliateId: referral.affiliateId, attribution: referral as unknown as Prisma.InputJsonValue },
   });
   if (referral.affiliateId) {
-    await writeEvent(tx, "affiliate.order_attributed", { orderId, affiliateId: referral.affiliateId, code: referral.code, subId: referral.subId }, who);
+    await writeEvent(
+      tx,
+      "affiliate.order_attributed",
+      { orderId, affiliateId: referral.affiliateId, code: referral.code, subId: referral.subId, assetId: referral.assetId },
+      who,
+    );
+  }
+  // an affiliate trying to earn on their own order goes to the fraud review queue (spec §7.8)
+  if (referral.rejectedReason === "SELF_REFERRAL" && referral.rejectedAffiliateId) {
+    const flag = await tx.affiliateFraudFlag.create({
+      data: { affiliateId: referral.rejectedAffiliateId, kind: "SELF_REFERRAL", orderId, details: { code: referral.code, source: referral.source } },
+    });
+    await writeEvent(tx, "affiliate.fraud_flagged", { flagId: flag.id, affiliateId: referral.rejectedAffiliateId, kind: "SELF_REFERRAL", orderId }, who);
   }
 }
 
@@ -235,7 +291,14 @@ export async function setLinkStatus(actor: Actor, linkId: string, status: "ACTIV
 }
 
 // Click beacon: validated here, written by the worker (Mongo raw click + daily counter).
-export async function recordClick(input: { code: string; subId?: string | null; path?: string | null; ip?: string; userAgent?: string }) {
+export async function recordClick(input: {
+  code: string;
+  subId?: string | null;
+  assetId?: string | null;
+  path?: string | null;
+  ip?: string;
+  userAgent?: string;
+}) {
   const code = normalizeRefCode(input.code);
   const link = await prisma.affiliateLink.findUnique({ where: { code }, select: { affiliateId: true, status: true, affiliate: { select: { status: true } } } });
   if (!link || link.status !== "ACTIVE" || link.affiliate.status !== "ACTIVE") return { valid: false };
@@ -251,6 +314,7 @@ export async function recordClick(input: { code: string; subId?: string | null; 
     affiliateId: link.affiliateId,
     code,
     subId: input.subId ?? "",
+    assetId: input.assetId ?? null,
     path: input.path ?? null,
     visitorHash,
     occurredAt: new Date().toISOString(),
@@ -262,6 +326,7 @@ export async function processClick(click: {
   affiliateId: string;
   code: string;
   subId: string;
+  assetId?: string | null;
   path: string | null;
   visitorHash: string | null;
   occurredAt: string;
@@ -272,6 +337,12 @@ export async function processClick(click: {
     INSERT INTO "AffiliateClickDaily" ("affiliateId", "day", "code", "subId", "clicks")
     VALUES (${click.affiliateId}, ${day}::date, ${click.code}, ${click.subId}, 1)
     ON CONFLICT ("affiliateId", "day", "code", "subId") DO UPDATE SET "clicks" = "AffiliateClickDaily"."clicks" + 1`;
+  if (click.assetId) {
+    await prisma.$executeRaw`
+      INSERT INTO "AffiliateAssetDaily" ("assetId", "affiliateId", "day", "clicks")
+      VALUES (${click.assetId}, ${click.affiliateId}, ${day}::date, 1)
+      ON CONFLICT ("assetId", "affiliateId", "day") DO UPDATE SET "clicks" = "AffiliateAssetDaily"."clicks" + 1`;
+  }
   await AffiliateClickModel.create({ ...click, occurredAt: at });
 }
 
@@ -290,6 +361,16 @@ async function holdEndsAt(order: { deliveredAt: Date | null }, paidNow: boolean)
   const startsAt = await settings.get("affiliate.hold_starts_at");
   const start = startsAt === "paid" ? (paidNow ? new Date() : null) : order.deliveredAt;
   return start ? new Date(start.getTime() + days * 86400_000) : null;
+}
+
+// Attributed sales (subtotal after discounts) over the trailing period.
+export async function periodSales(affiliateId: string) {
+  const days = await settings.get("affiliate.tier_period_days");
+  const rows = await prisma.order.aggregate({
+    where: { affiliateId, status: { notIn: ["CANCELLED", "DRAFT"] }, placedAt: { gte: new Date(Date.now() - days * 86400_000) } },
+    _sum: { subtotalMinor: true, discountMinor: true },
+  });
+  return (rows._sum.subtotalMinor ?? 0) - (rows._sum.discountMinor ?? 0);
 }
 
 // order.paid → PENDING commission entries (once per order).
@@ -324,12 +405,37 @@ export async function createEarningsForOrder(orderId: string) {
       basisMinor: Math.max(0, basis),
     };
   });
-  const { entries } = calculateCommission(lines, ruleRows, {
+  const calculated = calculateCommission(lines, ruleRows, {
     affiliateId: order.affiliateId,
     tierId: order.affiliate.tierId,
     isFirstOrder: priorOrders === 0,
     now: new Date(),
+    periodSalesMinor: await periodSales(order.affiliateId),
   });
+  let entries = calculated.entries;
+  // margin cap (spec §7.5)
+  const capped: Array<{ orderLineId: string; commissionMinor: number; allowedMinor: number }> = [];
+  if (await settings.get("affiliate.margin_cap_enabled")) {
+    const result = applyMarginCap(
+      entries,
+      order.lines.map((l) => ({
+        orderLineId: l.id,
+        quantity: l.quantity,
+        netMinor: l.totalMinor - (order.taxInclusive ? l.taxMinor : 0),
+        costMinor: l.costMinor,
+      })),
+      await settings.get("affiliate.margin_min_percent"),
+      await settings.get("affiliate.margin_cap_behavior"),
+    );
+    entries = result.entries;
+    capped.push(...result.capped);
+  }
+  if (capped.length) {
+    await prisma.$transaction(async (tx) => {
+      const flag = await tx.affiliateFraudFlag.create({ data: { affiliateId: order.affiliateId!, kind: "MARGIN_CAP", orderId, details: { lines: capped } } });
+      await writeEvent(tx, "affiliate.fraud_flagged", { flagId: flag.id, affiliateId: order.affiliateId, kind: "MARGIN_CAP", orderId }, system);
+    });
+  }
   if (!entries.length) return 0;
 
   const rewardType: RewardType = order.affiliate.tier?.rewardType === "STORE_CREDIT" ? "STORE_CREDIT" : "CASH";
@@ -548,8 +654,16 @@ export async function preparePayout(actor: Actor, affiliateId: string, input: { 
     const total = earnings.reduce((s, e) => s + e.amountMinor, 0);
     if (total <= 0 || total < min)
       throw new DomainError("PAYOUT_BELOW_MINIMUM", "The approved balance is below the payout minimum", { balanceMinor: total, minimumMinor: min });
+    const method = await tx.affiliatePayoutMethod.findFirst({ where: { affiliateId, isDefault: true } });
     const payout = await tx.affiliatePayout.create({
-      data: { affiliateId, amountMinor: total, currency: earnings[0]!.currency, method: input.method ?? "manual", preparedBy: actor.id },
+      data: {
+        affiliateId,
+        amountMinor: total,
+        currency: earnings[0]!.currency,
+        method: input.method ?? method?.type ?? "manual",
+        payoutMethodId: method?.id ?? null,
+        preparedBy: actor.id,
+      },
     });
     await tx.affiliateEarning.updateMany({ where: { id: { in: earnings.map((e) => e.id) } }, data: { payoutId: payout.id } });
     await recordAudit(tx, actor, { action: "affiliate.payout_prepared", entityType: "AffiliatePayout", entityId: payout.id, after: payout });
@@ -794,6 +908,8 @@ export const tierInput = z.object({
   autoApprove: z.boolean().default(false),
   isDefault: z.boolean().default(false),
   position: z.number().int().default(0),
+  // automatic tier changes: attributed sales over the trailing period that qualify (null = by hand only)
+  minSalesMinor: z.number().int().min(0).nullish(),
 });
 
 export async function saveTier(actor: Actor, id: string | null, input: z.infer<typeof tierInput>) {

@@ -7,6 +7,7 @@ import { prisma } from "./lib/prisma.js";
 import { connectMongo, disconnectMongo } from "./mongo/connection.js";
 import { clearCustomFieldCache } from "./modules/custom-fields/custom-fields.service.js";
 import { clearPriceListCache } from "./modules/pricing/pricing.service.js";
+import { clearExperimentCache } from "./modules/experiments/experiments.service.js";
 
 async function main() {
   // Mongo only holds logs; the API serves without it
@@ -14,6 +15,7 @@ async function main() {
   onChange((type) => {
     if (type.startsWith("price_list.")) clearPriceListCache();
     if (type.startsWith("custom_field.")) clearCustomFieldCache();
+    if (type === "experiment.updated") clearExperimentCache();
   });
   await startChangeListener();
   // start the queue client now so the first enqueue (and /health/ready) doesn't wait on it

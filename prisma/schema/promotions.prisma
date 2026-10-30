@@ -51,6 +51,9 @@ model PromotionCode {
   usageLimit  Int?
   usageCount  Int                   @default(0)
   isActive    Boolean               @default(true)
+  // affiliate coupon code (spec §7.2): using it attributes the order to this affiliate
+  affiliateId String?
+  affiliate   AffiliateProfile?     @relation(fields: [affiliateId], references: [id], onDelete: SetNull)
   redemptions PromotionRedemption[]
   createdAt   DateTime              @default(now())
 

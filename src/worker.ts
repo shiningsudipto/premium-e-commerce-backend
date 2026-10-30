@@ -12,6 +12,10 @@ import { publishDuePages } from "./modules/content/pages.service.js";
 import { processDueDeletions } from "./modules/customers/privacy.service.js";
 import { runJob } from "./modules/data-jobs/data-jobs.service.js";
 import { refreshAllSegments } from "./modules/segments/segments.service.js";
+import { AnalyticsEventModel } from "./mongo/models.js";
+import { detectFraud, evaluateTiers } from "./modules/affiliates/affiliates-growth.service.js";
+import { sendDueReports } from "./modules/reports/builder.service.js";
+import { deliver, type DeliveryJob } from "./modules/webhooks/webhooks.service.js";
 import { publishDueProducts } from "./modules/catalog/product.service.js";
 import { sendTemplatedEmail } from "./modules/notifications/notifications.service.js";
 import { expirePendingOrders } from "./modules/orders/orders.service.js";
@@ -77,6 +81,9 @@ async function main() {
     [queueNames.abandonedCarts, detectAbandonedCarts, "abandoned carts found"],
     [queueNames.segmentRefresh, refreshAllSegments, "segments refreshed"],
     [queueNames.privacyDeletion, processDueDeletions, "accounts anonymized"],
+    [queueNames.affiliateTiers, evaluateTiers, "affiliate tiers changed"],
+    [queueNames.affiliateFraud, detectFraud, "affiliate fraud flags raised"],
+    [queueNames.scheduledReports, sendDueReports, "scheduled reports sent"],
   ];
   for (const [queue, run, label] of scheduled) {
     await boss.work(queue, async () => {
@@ -86,6 +93,14 @@ async function main() {
   }
   await boss.work<{ orderId: string }>(queueNames.reviewRequest, async (jobs) => {
     for (const job of jobs) await sendReviewRequest(job.data.orderId);
+  });
+  await boss.work<{ events: Array<Record<string, unknown>> }>(queueNames.analyticsEvents, async (jobs) => {
+    if (!env.MONGODB_URI) return;
+    if (!mongoReady()) throw new Error("MongoDB not connected; will retry");
+    await AnalyticsEventModel.insertMany(jobs.flatMap((j) => j.data.events.map((e) => ({ ...e, occurredAt: new Date(String(e.occurredAt)) }))));
+  });
+  await boss.work<DeliveryJob>(queueNames.webhookDelivery, async (jobs) => {
+    for (const job of jobs) await deliver(job.data, job.retryCount + 1);
   });
   await boss.work<{ jobId: string }>(queueNames.dataJob, async (jobs) => {
     for (const job of jobs) await runJob(job.data.jobId);
@@ -97,6 +112,9 @@ async function main() {
   await boss.schedule(queueNames.abandonedCarts, "*/15 * * * *");
   await boss.schedule(queueNames.segmentRefresh, "37 * * * *");
   await boss.schedule(queueNames.privacyDeletion, "23 3 * * *");
+  await boss.schedule(queueNames.affiliateTiers, "41 2 * * *");
+  await boss.schedule(queueNames.affiliateFraud, "53 * * * *");
+  await boss.schedule(queueNames.scheduledReports, "5 * * * *");
   await boss.schedule(queueNames.expirePendingOrders, "*/5 * * * *");
   await boss.schedule(queueNames.cleanup, "17 * * * *");
 

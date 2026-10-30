@@ -5,7 +5,9 @@ import { logger } from "../../core/logger.js";
 import { enqueue, queueNames } from "../../core/queue.js";
 import type { RequestContext } from "../../core/request-context.js";
 import { prefixTsQuery } from "../../core/text.js";
+import { TtlCache } from "../../core/cache.js";
 import { prisma } from "../../lib/prisma.js";
+import { buildTsQuery } from "./search.engine.js";
 import { mongoReady } from "../../mongo/connection.js";
 import { SearchLogModel } from "../../mongo/models.js";
 import { listProducts, productCards, type ListingQuery } from "../catalog/catalog-store.service.js";
@@ -34,9 +36,49 @@ function logSearch(kind: "search" | "suggest", q: string, resultCount: number, c
   }).catch((err) => logger.warn({ err }, "search log enqueue failed"));
 }
 
+// ── Tuning: synonyms, stop words, redirects, per-query rules (spec §5.4) ──
+
+const tuningCache = new TtlCache<{
+  synonyms: string[][];
+  redirects: Map<string, string>;
+  rules: Map<string, { pinnedIds: string[]; boostedIds: string[]; hiddenIds: string[] }>;
+}>(30_000);
+
+export function clearSearchTuning() {
+  tuningCache.clear();
+}
+
+async function tuning() {
+  return tuningCache.get("all", async () => {
+    const [synonyms, redirects, rules] = await Promise.all([prisma.searchSynonym.findMany(), prisma.searchRedirect.findMany(), prisma.searchRule.findMany()]);
+    return {
+      synonyms: synonyms.map((s) => s.terms),
+      redirects: new Map(redirects.map((r) => [r.query, r.target])),
+      rules: new Map(rules.map((r) => [r.query, { pinnedIds: r.pinnedIds, boostedIds: r.boostedIds, hiddenIds: r.hiddenIds }])),
+    };
+  });
+}
+
+export async function prepareQuery(q: string) {
+  const t = await tuning();
+  const normalized = normalizeQuery(q);
+  const rule = t.rules.get(normalized);
+  return {
+    normalized,
+    redirect: t.redirects.get(normalized) ?? null,
+    search: {
+      tsquery: buildTsQuery(q, t.synonyms, await settings.get("search.stop_words")),
+      pinnedIds: rule?.pinnedIds ?? [],
+      boostedIds: rule?.boostedIds ?? [],
+      hiddenIds: rule?.hiddenIds ?? [],
+    },
+  };
+}
+
 export async function search(query: Omit<ListingQuery, "q"> & { q: string }, ctx: RequestContext, actor: Actor | undefined) {
   await assertQuery(query.q);
-  const result = await listProducts({ ...query, sort: query.sort === "featured" ? "relevance" : query.sort }, ctx, actor);
+  const prepared = await prepareQuery(query.q);
+  const result = await listProducts({ ...query, search: prepared.search, sort: query.sort === "featured" ? "relevance" : query.sort }, ctx, actor);
   logSearch("search", query.q, result.total, ctx, actor);
   // zero-result handling (spec §5.4): offer the closest product titles by trigram similarity
   const suggestions =
@@ -48,7 +90,8 @@ export async function search(query: Omit<ListingQuery, "q"> & { q: string }, ctx
             ORDER BY similarity("title", ${query.q}) DESC LIMIT 5`
         ).map((r) => r.title)
       : [];
-  return { ...result, query: query.q, suggestions };
+  // a redirect tells the storefront to navigate instead of showing results
+  return { ...result, query: query.q, suggestions, redirect: prepared.redirect };
 }
 
 export async function suggest(q: string, ctx: RequestContext, actor: Actor | undefined) {
