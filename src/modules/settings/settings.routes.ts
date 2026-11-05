@@ -6,6 +6,18 @@ import * as service from "./settings.service.js";
 
 const scope = z.enum(["global", "channel", "market"]);
 
+const settingEntry = z.object({
+  key: z.string(),
+  group: z.string(),
+  description: z.string(),
+  scopes: z.array(scope),
+  permission: z.string(),
+  secret: z.boolean(),
+  default: z.unknown(),
+  schema: z.record(z.string(), z.unknown()),
+  values: z.array(z.object({ scope, scopeId: z.string().nullable(), value: z.unknown(), version: z.number(), updatedAt: z.date() })),
+});
+
 const flag = z.object({
   key: z.string(),
   description: z.string(),
@@ -24,6 +36,7 @@ export const adminSettingsRouter = new ApiRouter("/v1/admin", "Settings & flags"
     summary: "Settings registry with stored values per scope (secrets masked)",
     auth: "admin",
     permission: "settings.read",
+    response: z.array(settingEntry),
     handler: ({ actor }) => service.listSettings(actor!),
   })
   .route({

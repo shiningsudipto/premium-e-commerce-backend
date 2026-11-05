@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idParam, isoDate, okResponse, versioned } from "../../contracts/common.js";
 import { ApiRouter } from "../../core/http.js";
+import { staffPermissions, storefrontPermissions } from "../../core/permissions.js";
 import { cursorQuery, pageOf } from "../../core/pagination.js";
 import * as staff from "./staff.service.js";
 
@@ -105,6 +106,15 @@ export const staffRouter = new ApiRouter("/v1/admin", "Staff & roles")
       await staff.resetStaffMfa(actor!, params.id);
       return { ok: true as const };
     },
+  })
+  .route({
+    method: "get",
+    path: "/permissions",
+    summary: "Permission catalog per role audience, for role editors",
+    auth: "admin",
+    permission: "staff.read",
+    response: z.object({ staff: z.array(z.string()), storefront: z.array(z.string()) }),
+    handler: () => ({ staff: [...staffPermissions], storefront: [...storefrontPermissions] }),
   })
   .route({
     method: "get",

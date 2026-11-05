@@ -1,3 +1,4 @@
+import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
@@ -5,6 +6,7 @@ import { pinoHttp } from "pino-http";
 import { buildOpenApi } from "./contracts/openapi.js";
 import { env, isProduction } from "./config/env.js";
 import { authenticate } from "./core/authenticate.js";
+import { requireAllowedOrigin } from "./core/csrf.js";
 import { errorHandler, notFoundHandler } from "./core/error-handler.js";
 import { logger } from "./core/logger.js";
 import { rateLimiters } from "./core/rate-limit.js";
@@ -60,7 +62,9 @@ export function createApp() {
     });
   }
 
+  app.use(cookieParser());
   app.use(authenticate);
+  app.use(requireAllowedOrigin);
   // API keys share one per-key budget across every route they can reach
   app.use((req, res, next) => (req.actor?.type === "apiKey" ? rateLimiters.publicApi(req, res, next) : next()));
   app.use(resolveMarket);

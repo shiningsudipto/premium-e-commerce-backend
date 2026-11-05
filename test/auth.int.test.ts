@@ -83,6 +83,28 @@ describe("staff sessions (spec §3.4, §4.6)", () => {
     await api().post("/v1/admin/auth/refresh").send({ refreshToken: target.refreshToken }).expect(401);
   });
 
+  it("role and settings editors get the permission catalog and the settings registry", async () => {
+    const admin = await staffSession("Admin");
+    const catalog = await api().get("/v1/admin/permissions").set(bearer(admin.token)).expect(200);
+    expect(catalog.body.staff).toContain("orders.refund");
+    expect(catalog.body.storefront).toContain("self.profile.read");
+    const owner = await staffSession("Owner");
+    const registry = await api().get("/v1/admin/settings").set(bearer(owner.token)).expect(200);
+    const name = registry.body.find((s: { key: string }) => s.key === "store.name");
+    expect(name).toMatchObject({ group: "store", secret: false, scopes: expect.arrayContaining(["global"]) });
+    expect(name.schema).toMatchObject({ type: "string" });
+  });
+
+  it("the OpenAPI document only has references that resolve within it", async () => {
+    const doc = (await api().get("/v1/openapi.json").expect(200)).body;
+    const refs = [...JSON.stringify(doc).matchAll(/"\$ref":"([^"]+)"/g)].map((m) => m[1]!);
+    expect(refs.length).toBeGreaterThan(0);
+    for (const ref of new Set(refs)) {
+      expect(ref).toMatch(/^#\/components\/schemas\//);
+      expect(doc.components.schemas).toHaveProperty(ref.split("/").pop()!);
+    }
+  });
+
   it("API keys authenticate with their scopes only", async () => {
     const owner = await staffSession("Owner");
     const created = await api()

@@ -15,8 +15,11 @@ const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().default(4000),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
-  // storefront + admin origins
+  // storefront + admin origins; also the only origins allowed to make cookie-authenticated writes
   CORS_ORIGINS: csv,
+  // parent domain for session cookies when the API and the web app are on sibling subdomains
+  // (api.example.com and www.example.com → ".example.com"); unset = the API's own host
+  COOKIE_DOMAIN: z.string().optional(),
   BODY_LIMIT: z.string().default("1mb"),
 
   DATABASE_URL: z.string().min(1),

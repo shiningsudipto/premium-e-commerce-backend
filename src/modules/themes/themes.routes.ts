@@ -80,6 +80,17 @@ export const storeThemeRouter = new ApiRouter("/v1/store", "Store content").rout
   summary: "Active theme for the channel: tokens, CSS variables, custom CSS and logos",
   auth: "public",
   query: z.object({ preview: z.string().optional() }),
+  response: z.object({
+    handle: z.string(),
+    tokens: themeTokens,
+    css: z.string(),
+    customCss: z.string().nullable(),
+    logoUrl: z.string().nullable(),
+    faviconUrl: z.string().nullable(),
+    socialImageUrl: z.string().nullable(),
+    updatedAt: z.date(),
+    preview: z.boolean(),
+  }),
   handler: ({ ctx, query, res }) => {
     if (query.preview) res.setHeader("cache-control", "no-store");
     return themes.storeTheme(ctx.channel.id, query.preview);

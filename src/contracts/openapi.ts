@@ -7,6 +7,38 @@ import { routeRegistry } from "../core/http.js";
 
 type JsonSchema = Record<string, unknown>;
 
+// Recursive schemas (menus, page blocks, promotion conditions) come back with local `$defs`
+// referenced as "#/$defs/…", which isn't resolvable inside an OpenAPI document. They're moved to
+// components.schemas under a unique name, sharing one entry when the definition is identical.
+const sharedDefs = new Map<string, { name: string; schema: JsonSchema }>();
+
+function hoistDefs(schema: JsonSchema): JsonSchema {
+  const { $defs, ...rest } = schema as JsonSchema & { $defs?: Record<string, JsonSchema> };
+  if (!$defs) return rest;
+  const names: Record<string, string> = {};
+  for (const local of Object.keys($defs)) {
+    const key = JSON.stringify($defs[local]);
+    names[local] = sharedDefs.get(key)?.name ?? `Recursive${sharedDefs.size + 1}`;
+  }
+  const rewrite = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(rewrite);
+    if (value && typeof value === "object") {
+      return Object.fromEntries(
+        Object.entries(value).map(([k, v]) => [
+          k,
+          k === "$ref" && typeof v === "string" && v.startsWith("#/$defs/") ? `#/components/schemas/${names[v.slice(8)]}` : rewrite(v),
+        ]),
+      );
+    }
+    return value;
+  };
+  for (const [local, def] of Object.entries($defs)) {
+    const key = JSON.stringify(def);
+    if (!sharedDefs.has(key)) sharedDefs.set(key, { name: names[local]!, schema: rewrite(def) as JsonSchema });
+  }
+  return rewrite(rest) as JsonSchema;
+}
+
 function toSchema(schema: ZodType, io: "input" | "output"): JsonSchema {
   const { $schema: _ignored, ...rest } = z.toJSONSchema(schema, {
     io,
@@ -19,7 +51,7 @@ function toSchema(schema: ZodType, io: "input" | "output"): JsonSchema {
       }
     },
   }) as JsonSchema;
-  return rest;
+  return hoistDefs(rest);
 }
 
 function parameters(schema: ZodType | undefined, where: "query" | "path") {
@@ -45,6 +77,7 @@ const authSecurity: Record<string, Array<Record<string, string[]>>> = {
 };
 
 export function buildOpenApi() {
+  sharedDefs.clear();
   const paths: Record<string, Record<string, unknown>> = {};
   for (const { method, fullPath, tag, def } of routeRegistry) {
     const path = fullPath.replace(/\/$/, "").replace(/:(\w+)/g, "{$1}") || "/";
@@ -78,7 +111,7 @@ export function buildOpenApi() {
     servers: [{ url: "/" }],
     components: {
       securitySchemes: { bearer: { type: "http", scheme: "bearer", description: "Customer, guest or admin access token, or an sk_ API key" } },
-      schemas: { Error: errorSchema },
+      schemas: { Error: errorSchema, ...Object.fromEntries([...sharedDefs.values()].map((d) => [d.name, d.schema])) },
     },
     paths,
   };

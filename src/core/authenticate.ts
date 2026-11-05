@@ -5,6 +5,7 @@ import { TtlCache } from "./cache.js";
 import { sha256 } from "./crypto.js";
 import { DomainError } from "./errors.js";
 import { verifyToken } from "./tokens.js";
+import { sessionTokenFromCookies } from "./session-cookies.js";
 
 type RoleRow = { id: string; name: string; audience: "STAFF" | "STOREFRONT"; permissions: string[] };
 
@@ -97,12 +98,32 @@ export async function actorFromToken(token: string): Promise<Actor> {
   };
 }
 
-// Spec §3.3 step 5. Missing token → anonymous; an invalid or expired token is an
-// error so the BFF knows to refresh rather than silently browsing as anonymous.
+// Session endpoints that work without (or replace) the current session: an expired access
+// cookie must not stop someone from signing in, refreshing or signing out.
+const SESSIONLESS = /^\/v1\/(admin|store)\/session\/(login|register|refresh|logout|guest|mfa\/verify)$/;
+
+declare module "express-serve-static-core" {
+  interface Request {
+    // the actor came from a session cookie rather than an Authorization header (csrf.ts)
+    authViaCookie?: boolean;
+  }
+}
+
+// Spec §3.3 step 5. The token comes from the Authorization header, or for browser apps from the
+// session cookie of the API area being called (ADR 0012). Missing token → anonymous; an invalid
+// or expired token is an error, so the client knows to refresh rather than silently browsing as
+// anonymous.
 export const authenticate: RequestHandler = async (req, _res, next) => {
   const header = req.header("authorization");
   if (header?.startsWith("Bearer ")) {
     req.actor = await actorFromToken(header.slice(7).trim());
+    return next();
+  }
+  if (SESSIONLESS.test(req.path)) return next();
+  const cookie = sessionTokenFromCookies(req);
+  if (cookie) {
+    req.actor = await actorFromToken(cookie);
+    req.authViaCookie = true;
   }
   next();
 };

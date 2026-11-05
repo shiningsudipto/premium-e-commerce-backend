@@ -20,6 +20,7 @@ import { segmentsRouter } from "./modules/segments/segments.routes.js";
 import { adminThemesRouter, storeThemeRouter } from "./modules/themes/themes.routes.js";
 import { auditRouter } from "./modules/audit/audit.routes.js";
 import { adminAuthRouter, storeAuthRouter } from "./modules/auth/auth.routes.js";
+import { adminSessionRouter, storeSessionRouter } from "./modules/auth/session.routes.js";
 import { cartRouter } from "./modules/cart/cart.routes.js";
 import { adminCatalogRouter, storeCatalogRouter } from "./modules/catalog/catalog.routes.js";
 import { checkoutRouter } from "./modules/checkout/checkout.routes.js";
@@ -43,6 +44,7 @@ import { taxRouter } from "./modules/tax/tax.routes.js";
 export const routers: ApiRouter[] = [
   // storefront
   storeAuthRouter,
+  storeSessionRouter,
   storeConfigRouter,
   storeMarketsRouter,
   storeCatalogRouter,
@@ -65,6 +67,7 @@ export const routers: ApiRouter[] = [
   affiliateGrowthRouter,
   // admin
   adminAuthRouter,
+  adminSessionRouter,
   staffRouter,
   adminSettingsRouter,
   auditRouter,

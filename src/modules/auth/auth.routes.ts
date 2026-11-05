@@ -16,7 +16,8 @@ const session = z.object({
 });
 
 // ── Storefront: /v1/store/auth ───────────────────────────────────────────────
-// Tokens are returned in the body; the Next.js BFF stores them in httpOnly cookies (D11).
+// Tokens are returned in the body, for API clients. Browser apps use /v1/store/session instead,
+// where the API keeps them in httpOnly cookies (ADR 0012).
 
 export const storeAuthRouter = new ApiRouter("/v1/store/auth", "Store auth")
   .route({
