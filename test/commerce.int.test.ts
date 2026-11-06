@@ -311,6 +311,11 @@ describe("order management", () => {
   it("refunds a line with restock and blocks over-refunds", async () => {
     const order = await api().get(`/v1/admin/orders/${orderId}`).set(bearer(owner.token)).expect(200);
     const line = order.body.lines[0];
+    // the response schema keeps provider session data and raw payloads out of the admin view
+    expect(order.body.payments[0]).not.toHaveProperty("session");
+    expect(order.body.payments[0].transactions[0]).not.toHaveProperty("raw");
+    const list = await api().get("/v1/admin/orders").query({ q: String(order.body.number) }).set(bearer(owner.token)).expect(200);
+    expect(list.body.items[0]).toMatchObject({ id: orderId, displayNumber: order.body.displayNumber, lineCount: order.body.lines.length });
     const refunded = await api()
       .post(`/v1/admin/orders/${orderId}/refunds`)
       .set(bearer(owner.token))

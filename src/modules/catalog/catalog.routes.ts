@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { handle, handleParam, idParam, seoInput, versioned } from "../../contracts/common.js";
 import { ApiRouter } from "../../core/http.js";
-import { cursorQuery } from "../../core/pagination.js";
+import { cursorQuery, pageOf } from "../../core/pagination.js";
 import { priceInput } from "../pricing/pricing.schemas.js";
 import * as store from "./catalog-store.service.js";
 import {
@@ -58,6 +58,39 @@ const attribute = attributeInput.extend({
   position: z.number(),
 });
 
+const productListItem = z.object({
+  id: z.string(),
+  handle: z.string(),
+  title: z.string(),
+  status: z.enum(["DRAFT", "ACTIVE", "ARCHIVED"]),
+  vendor: z.string().nullable(),
+  publishAt: z.date().nullable(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+  variantCount: z.number(),
+  image: z.object({ url: z.string(), alt: z.string().nullable() }).nullable(),
+});
+
+// Manual collections carry their products in merchandising order (for the admin's ordering UI).
+const adminCollection = collection.extend({
+  products: z.array(
+    z.object({
+      productId: z.string(),
+      position: z.number(),
+      product: z.object({ title: z.string(), handle: z.string(), status: z.enum(["DRAFT", "ACTIVE", "ARCHIVED"]) }),
+    }),
+  ),
+});
+
+const productType = z.object({
+  id: z.string(),
+  handle: z.string(),
+  name: z.string(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+  attributes: z.array(z.object({ attributeId: z.string(), required: z.boolean(), position: z.number(), attribute })),
+});
+
 const productIds = z.object({ productIds: z.array(z.string()).max(5000) });
 
 export const adminCatalogRouter = new ApiRouter("/v1/admin", "Catalog")
@@ -73,6 +106,7 @@ export const adminCatalogRouter = new ApiRouter("/v1/admin", "Catalog")
       categoryId: z.string().optional(),
       vendor: z.string().optional(),
     }),
+    response: pageOf(productListItem),
     handler: ({ query }) => products.listAdminProducts(query),
   })
   .route({
@@ -230,7 +264,7 @@ export const adminCatalogRouter = new ApiRouter("/v1/admin", "Catalog")
     summary: "List collections",
     auth: "admin",
     permission: "products.read",
-    response: z.array(collection),
+    response: z.array(adminCollection),
     handler: () => taxonomy.listCollections(),
   })
   .route({
@@ -310,6 +344,7 @@ export const adminCatalogRouter = new ApiRouter("/v1/admin", "Catalog")
     summary: "List product types with their attributes",
     auth: "admin",
     permission: "products.read",
+    response: z.array(productType),
     handler: () => taxonomy.listProductTypes(),
   })
   .route({
@@ -323,6 +358,7 @@ export const adminCatalogRouter = new ApiRouter("/v1/admin", "Catalog")
       name: z.string().min(1),
       attributes: z.array(z.object({ attributeId: z.string(), required: z.boolean().optional() })).default([]),
     }),
+    response: productType,
     handler: ({ actor, body }) => taxonomy.saveProductType(actor!, null, body),
   })
   .route({
@@ -337,8 +373,29 @@ export const adminCatalogRouter = new ApiRouter("/v1/admin", "Catalog")
       name: z.string().min(1),
       attributes: z.array(z.object({ attributeId: z.string(), required: z.boolean().optional() })).default([]),
     }),
+    response: productType,
     handler: ({ actor, params, body }) => taxonomy.saveProductType(actor!, params.id, body),
   });
+
+// SEO fields as stored (all optional; the storefront falls back to titles and descriptions)
+const storeSeo = z.object({
+  title: z.string().optional(),
+  description: z.string().optional(),
+  canonical: z.string().optional(),
+  noindex: z.boolean().optional(),
+  ogImage: z.string().optional(),
+});
+
+type StoreCategoryNode = { id: string; handle: string; name: string; parentId: string | null; children: StoreCategoryNode[] };
+const storeCategoryNode: z.ZodType<StoreCategoryNode> = z.lazy(() =>
+  z.object({
+    id: z.string(),
+    handle: z.string(),
+    name: z.string(),
+    parentId: z.string().nullable(),
+    children: z.array(storeCategoryNode),
+  }),
+);
 
 export const storeCatalogRouter = new ApiRouter("/v1/store", "Store catalog")
   .route({
@@ -376,6 +433,7 @@ export const storeCatalogRouter = new ApiRouter("/v1/store", "Store catalog")
     path: "/categories",
     summary: "Category tree",
     auth: "public",
+    response: z.array(storeCategoryNode),
     handler: () => store.categoryTree(),
   })
   .route({
@@ -384,6 +442,16 @@ export const storeCatalogRouter = new ApiRouter("/v1/store", "Store catalog")
     summary: "Category with breadcrumbs and SEO fields",
     auth: "public",
     params: handleParam,
+    response: z.object({
+      id: z.string(),
+      handle: z.string(),
+      name: z.string(),
+      // rich-text document (null when empty)
+      description: z.unknown(),
+      seo: storeSeo,
+      breadcrumbs: z.array(z.object({ handle: z.string(), name: z.string() })),
+      updatedAt: z.date(),
+    }),
     handler: ({ params }) => store.categoryByHandle(params.handle),
   })
   .route({
@@ -392,5 +460,14 @@ export const storeCatalogRouter = new ApiRouter("/v1/store", "Store catalog")
     summary: "Collection details and SEO fields (products via /products?collection=)",
     auth: "public",
     params: handleParam,
+    response: z.object({
+      id: z.string(),
+      handle: z.string(),
+      title: z.string(),
+      // rich-text document (null when empty)
+      description: z.unknown(),
+      seo: storeSeo,
+      updatedAt: z.date(),
+    }),
     handler: ({ params }) => store.collectionByHandle(params.handle),
   });

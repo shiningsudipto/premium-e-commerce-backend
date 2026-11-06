@@ -118,5 +118,6 @@ export const notificationsRouter = new ApiRouter("/v1/admin/notification-templat
     permission: "notifications.templates.write",
     status: 200,
     body: z.object({ key: z.string(), locale: z.string().default("en"), to: z.email() }),
+    response: z.object({ sent: z.literal(true) }).or(z.object({ skipped: z.string() })),
     handler: ({ body }) => sendTemplatedEmail({ templateKey: body.key, to: body.to, locale: body.locale, data: sampleData[body.key] ?? {} }),
   });

@@ -29,6 +29,28 @@ const zoneInput = z.object({
   isActive: z.boolean().optional(),
 });
 
+const rate = z.object({
+  id: z.string(),
+  zoneId: z.string(),
+  name: z.string(),
+  type: z.enum(["FLAT", "PRICE", "WEIGHT"]),
+  currency: z.string(),
+  amountMinor: z.number(),
+  minSubtotalMinor: z.number().nullable(),
+  maxSubtotalMinor: z.number().nullable(),
+  minWeightGrams: z.number().nullable(),
+  maxWeightGrams: z.number().nullable(),
+  freeAboveMinor: z.number().nullable(),
+  minDeliveryDays: z.number().nullable(),
+  maxDeliveryDays: z.number().nullable(),
+  position: z.number(),
+  isActive: z.boolean(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
+
+const zone = z.object({ id: z.string(), name: z.string(), countries: z.array(z.string()), isActive: z.boolean(), createdAt: z.date(), updatedAt: z.date() });
+
 export const shippingRouter = new ApiRouter("/v1/admin/shipping", "Shipping")
   .route({
     method: "get",
@@ -36,6 +58,7 @@ export const shippingRouter = new ApiRouter("/v1/admin/shipping", "Shipping")
     summary: "List shipping zones with rates",
     auth: "admin",
     permission: "settings.read",
+    response: z.array(zone.extend({ rates: z.array(rate) })),
     handler: () => shipping.listZones(),
   })
   .route({
@@ -45,6 +68,7 @@ export const shippingRouter = new ApiRouter("/v1/admin/shipping", "Shipping")
     auth: "admin",
     permission: "shipping.write",
     body: zoneInput,
+    response: zone,
     handler: ({ actor, body }) => shipping.saveZone(actor!, null, body),
   })
   .route({
@@ -55,6 +79,7 @@ export const shippingRouter = new ApiRouter("/v1/admin/shipping", "Shipping")
     permission: "shipping.write",
     params: idParam,
     body: zoneInput,
+    response: zone,
     handler: ({ actor, params, body }) => shipping.saveZone(actor!, params.id, body),
   })
   .route({
@@ -74,6 +99,7 @@ export const shippingRouter = new ApiRouter("/v1/admin/shipping", "Shipping")
     permission: "shipping.write",
     params: idParam,
     body: rateInput,
+    response: rate,
     handler: ({ actor, params, body }) => shipping.saveRate(actor!, params.id, null, body),
   })
   .route({
@@ -84,6 +110,7 @@ export const shippingRouter = new ApiRouter("/v1/admin/shipping", "Shipping")
     permission: "shipping.write",
     params: z.object({ zoneId: z.string(), id: z.string() }),
     body: rateInput,
+    response: rate,
     handler: ({ actor, params, body }) => shipping.saveRate(actor!, params.zoneId, params.id, body),
   })
   .route({

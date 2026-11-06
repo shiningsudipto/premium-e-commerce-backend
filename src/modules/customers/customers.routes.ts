@@ -140,6 +140,17 @@ const adminCustomer = profile.extend({
   version: z.number(),
 });
 
+const customerGroup = z.object({ id: z.string(), handle: z.string(), name: z.string(), createdAt: z.date(), updatedAt: z.date() });
+
+const adminCustomerProfile = adminCustomer.extend({
+  updatedAt: z.date(),
+  deletionRequestedAt: z.date().nullable(),
+  anonymizedAt: z.date().nullable(),
+  addresses: z.array(address.extend({ createdAt: z.date(), updatedAt: z.date() })),
+  roles: z.array(z.string()),
+  stats: z.object({ orderCount: z.number(), lifetimeValueMinor: z.number(), averageOrderMinor: z.number() }),
+});
+
 const toAdmin = <T extends { passwordHash: string | null }>({ passwordHash, ...c }: T) => ({ ...c, hasAccount: !!passwordHash });
 
 export const adminCustomersRouter = new ApiRouter("/v1/admin", "Customers")
@@ -179,6 +190,7 @@ export const adminCustomersRouter = new ApiRouter("/v1/admin", "Customers")
     auth: "adminOrApiKey",
     permission: "customers.read",
     params: idParam,
+    response: adminCustomerProfile,
     handler: async ({ params }) => {
       const c = await prisma.customer.findUnique({
         where: { id: params.id },
@@ -237,6 +249,7 @@ export const adminCustomersRouter = new ApiRouter("/v1/admin", "Customers")
     summary: "List customer groups (used by price lists)",
     auth: "admin",
     permission: "customers.read",
+    response: z.array(customerGroup),
     handler: () => prisma.customerGroup.findMany({ orderBy: { name: "asc" } }),
   })
   .route({
@@ -246,6 +259,7 @@ export const adminCustomersRouter = new ApiRouter("/v1/admin", "Customers")
     auth: "admin",
     permission: "customers.write",
     body: z.object({ handle, name: z.string().min(1) }),
+    response: customerGroup,
     handler: ({ actor, body }) =>
       prisma.$transaction(async (tx) => {
         const group = await tx.customerGroup.create({ data: body }).catch((err) => {

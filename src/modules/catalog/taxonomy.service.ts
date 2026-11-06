@@ -117,7 +117,15 @@ export type CollectionInput = {
   isPublished?: boolean;
 };
 
-export const listCollections = () => prisma.collection.findMany({ where: { archivedAt: null }, orderBy: { title: "asc" } });
+// Manual collections' products come along in merchandising order, so the admin can reorder them.
+export const listCollections = () =>
+  prisma.collection.findMany({
+    where: { archivedAt: null },
+    orderBy: { title: "asc" },
+    include: {
+      products: { orderBy: { position: "asc" }, select: { productId: true, position: true, product: { select: { title: true, handle: true, status: true } } } },
+    },
+  });
 
 export async function saveCollection(actor: Actor, id: string | null, input: CollectionInput & { version?: number }) {
   if (input.type === "RULE" && !input.rules?.conditions.length) throw new DomainError("BAD_REQUEST", "Rule collections need at least one condition");

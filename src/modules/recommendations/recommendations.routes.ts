@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idParam } from "../../contracts/common.js";
 import { ApiRouter } from "../../core/http.js";
+import { productCard } from "../catalog/catalog.schemas.js";
 import * as recs from "./recommendations.service.js";
 
 const csv = z
@@ -24,6 +25,7 @@ export const storeRecommendationsRouter = new ApiRouter("/v1/store", "Store cata
     productIds: csv.optional(),
     limit: z.coerce.number().int().min(1).max(24).default(8),
   }),
+  response: z.object({ placement: z.string(), items: z.array(productCard) }),
   handler: ({ query, ctx, actor }) => recs.recommend(query.placement, query, ctx, actor),
 });
 
