@@ -1,5 +1,6 @@
 import type { CookieOptions, Request, Response } from "express";
 import { env, isProduction } from "../config/env.js";
+import { DomainError } from "./errors.js";
 
 // Session cookies for browser apps (ADR 0012). The API sets them on its /session endpoints and
 // reads them in authenticate(), so tokens never reach browser JavaScript. Non-browser clients
@@ -65,11 +66,19 @@ export function readCookie(req: Request, name: string): string | undefined {
 
 // Which session a request's cookies belong to, by the API area it calls. Admin APIs only accept
 // the staff session; storefront and affiliate APIs the shopper's (customer, else guest).
+// A customer whose access cookie has expired still holds the refresh cookie (and usually the guest
+// one, kept across sign-in): falling back to the guest token would quietly act on the guest cart,
+// so that case is reported as expired and the browser refreshes the session first.
 export function sessionTokenFromCookies(req: Request): string | undefined {
   const path = req.path;
   if (path.startsWith("/v1/admin/")) return readCookie(req, SESSION_COOKIES.admin.access);
   if (path.startsWith("/v1/store/") || path.startsWith("/v1/affiliate/")) {
-    return readCookie(req, SESSION_COOKIES.store.access) ?? readCookie(req, SESSION_COOKIES.store.guest);
+    const access = readCookie(req, SESSION_COOKIES.store.access);
+    if (access) return access;
+    if (readCookie(req, SESSION_COOKIES.store.refresh)) {
+      throw new DomainError("TOKEN_EXPIRED", "Access token expired");
+    }
+    return readCookie(req, SESSION_COOKIES.store.guest);
   }
   return undefined;
 }
