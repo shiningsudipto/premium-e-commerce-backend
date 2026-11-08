@@ -108,6 +108,18 @@ export async function shopperReturns(actor: Actor, orderId: string) {
   return prisma.returnRequest.findMany({ where: { orderId }, include, orderBy: { createdAt: "desc" } });
 }
 
+// Every return on the customer's orders (including returns requested while checked out as a
+// guest on an order now linked to them), newest first.
+export async function customerReturns(customerId: string, q: CursorQuery) {
+  const rows = await prisma.returnRequest.findMany({
+    ...pageArgs(q),
+    where: { order: { customerId } },
+    include: { lines: true, order: { select: { number: true, currency: true } } },
+  });
+  const page = toPage(rows, q.limit);
+  return { ...page, items: page.items.map(({ order, ...r }) => ({ ...r, orderNumber: order.number, orderCurrency: order.currency })) };
+}
+
 // ── Admin ────────────────────────────────────────────────────────────────────
 
 export async function listReturns(q: CursorQuery & { status?: ReturnStatus }) {

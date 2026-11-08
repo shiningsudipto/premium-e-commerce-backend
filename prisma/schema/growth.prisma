@@ -247,3 +247,35 @@ model DataJob {
 
   @@index([kind, createdAt])
 }
+
+// ── Wishlists (spec §5.x: multiple named lists, shareable) ──
+
+model Wishlist {
+  id         String         @id @default(cuid())
+  customerId String
+  customer   Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  name       String
+  // the list the heart button saves to; one per customer, created on first save
+  isDefault  Boolean        @default(false)
+  // set while the list is shared; anyone with the link can view it (read-only)
+  shareToken String?        @unique
+  items      WishlistItem[]
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  @@index([customerId, createdAt])
+}
+
+model WishlistItem {
+  id         String   @id @default(cuid())
+  wishlistId String
+  wishlist   Wishlist @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  // the chosen variant, when saved from a product page with options selected
+  variantId  String?
+  createdAt  DateTime @default(now())
+
+  @@unique([wishlistId, productId])
+  @@index([productId])
+}

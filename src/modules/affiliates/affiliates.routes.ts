@@ -114,6 +114,15 @@ export const affiliateDashboardRouter = new ApiRouter("/v1/affiliate", "Affiliat
     permission: "affiliate.stats.read",
     flag: FLAG,
     query: range,
+    response: z.object({
+      clicks: z.number().int(),
+      conversions: z.number().int(),
+      conversionRate: z.number(),
+      salesMinor: z.number().int(),
+      // earnings in the range by status (PENDING, APPROVED, PAID, REVERSED)
+      earnings: z.record(z.string(), z.number().int()),
+      subIds: z.array(z.object({ subId: z.string().nullable(), clicks: z.number().int(), conversions: z.number().int() })),
+    }),
     handler: async ({ actor, query }) => affiliates.stats((await affiliates.requireActiveAffiliate(actor)).id, query),
   })
   .route({
@@ -123,6 +132,15 @@ export const affiliateDashboardRouter = new ApiRouter("/v1/affiliate", "Affiliat
     auth: "customer",
     permission: "affiliate.earnings.read",
     flag: FLAG,
+    response: z.object({
+      currency: z.string().nullable(),
+      pendingMinor: z.number().int(),
+      // may be negative after reversals
+      payableMinor: z.number().int(),
+      inPayoutMinor: z.number().int(),
+      paidMinor: z.number().int(),
+      reversedMinor: z.number().int(),
+    }),
     handler: async ({ actor }) => affiliates.balances((await affiliates.requireActiveAffiliate(actor)).id),
   })
   .route({
@@ -180,6 +198,24 @@ export const affiliateDashboardRouter = new ApiRouter("/v1/affiliate", "Affiliat
     permission: "affiliate.earnings.read",
     flag: FLAG,
     query: cursorQuery,
+    response: z.object({
+      items: z.array(
+        z.object({
+          id: z.string(),
+          kind: z.string(),
+          status: z.enum(["PENDING", "APPROVED", "PAID", "REVERSED"]),
+          rewardType: z.enum(["CASH", "STORE_CREDIT", "LOYALTY_POINTS"]),
+          amountMinor: z.number().int(),
+          currency: z.string(),
+          reason: z.string().nullable(),
+          orderId: z.string().nullable(),
+          approvableAt: z.date().nullable(),
+          payoutId: z.string().nullable(),
+          createdAt: z.date(),
+        }),
+      ),
+      nextCursor: z.string().nullable(),
+    }),
     handler: async ({ actor, query }) => affiliates.earningsLedger((await affiliates.requireActiveAffiliate(actor)).id, query),
   })
   .route({
@@ -190,6 +226,21 @@ export const affiliateDashboardRouter = new ApiRouter("/v1/affiliate", "Affiliat
     permission: "affiliate.payouts.read",
     flag: FLAG,
     query: cursorQuery,
+    response: z.object({
+      items: z.array(
+        z.object({
+          id: z.string(),
+          status: z.enum(["DRAFT", "APPROVED", "PROCESSING", "PAID", "FAILED", "CANCELLED"]),
+          amountMinor: z.number().int(),
+          currency: z.string(),
+          method: z.string().nullable(),
+          providerRef: z.string().nullable(),
+          paidAt: z.date().nullable(),
+          createdAt: z.date(),
+        }),
+      ),
+      nextCursor: z.string().nullable(),
+    }),
     handler: async ({ actor, query }) => affiliates.payouts((await affiliates.requireActiveAffiliate(actor)).id, query),
   });
 

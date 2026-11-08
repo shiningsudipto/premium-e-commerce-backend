@@ -123,6 +123,7 @@ model Product {
   ratingCount       Int                      @default(0)
   reviews           Review[]
   questions         Question[]
+  wishlistItems     WishlistItem[]
   archivedAt        DateTime?
   version           Int                      @default(0)
   variants          Variant[]

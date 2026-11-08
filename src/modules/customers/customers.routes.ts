@@ -59,6 +59,18 @@ export const accountRouter = new ApiRouter("/v1/store/account", "Store account")
     handler: async ({ actor }) => (await prisma.customer.findUnique({ where: { id: actor!.id } })) ?? Promise.reject(notFound("Customer")),
   })
   .route({
+    method: "get",
+    path: "/segments",
+    // IDs only: segment names can describe the customer in ways they shouldn't see ("likely to churn")
+    summary: "IDs of the segments the signed-in customer belongs to (for page-builder block targeting)",
+    auth: "customer",
+    permission: "self.profile.read",
+    response: z.object({ segmentIds: z.array(z.string()) }),
+    handler: async ({ actor }) => ({
+      segmentIds: (await prisma.segmentMembership.findMany({ where: { customerId: actor!.id }, select: { segmentId: true } })).map((m) => m.segmentId),
+    }),
+  })
+  .route({
     method: "patch",
     path: "/",
     summary: "Update profile",

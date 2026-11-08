@@ -14,7 +14,7 @@ import { accountPrivacyRouter, adminPrivacyRouter } from "./modules/customers/pr
 import { dataJobsRouter } from "./modules/data-jobs/data-jobs.routes.js";
 import { promotionsRouter } from "./modules/promotions/promotions.routes.js";
 import { reportsRouter } from "./modules/reports/reports.routes.js";
-import { adminReturnsRouter, storeReturnsRouter } from "./modules/returns/returns.routes.js";
+import { accountReturnsRouter, adminReturnsRouter, storeReturnsRouter } from "./modules/returns/returns.routes.js";
 import { adminReviewsRouter, storeReviewsRouter } from "./modules/reviews/reviews.routes.js";
 import { segmentsRouter } from "./modules/segments/segments.routes.js";
 import { adminThemesRouter, storeThemeRouter } from "./modules/themes/themes.routes.js";
@@ -39,6 +39,7 @@ import { adminSettingsRouter, storeConfigRouter } from "./modules/settings/setti
 import { shippingRouter } from "./modules/shipping/shipping.routes.js";
 import { staffRouter } from "./modules/staff/staff.routes.js";
 import { taxRouter } from "./modules/tax/tax.routes.js";
+import { storeWishlistsRouter } from "./modules/wishlists/wishlists.routes.js";
 
 // Every API router, grouped by surface (spec §3.3): /v1/store, /v1/admin, /v1/webhooks.
 export const routers: ApiRouter[] = [
@@ -58,6 +59,8 @@ export const routers: ApiRouter[] = [
   storeThemeRouter,
   storeReviewsRouter,
   storeReturnsRouter,
+  accountReturnsRouter,
+  storeWishlistsRouter,
   accountPrivacyRouter,
   storeAffiliateRouter,
   storeRecommendationsRouter,

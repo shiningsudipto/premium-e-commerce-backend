@@ -87,6 +87,7 @@ model Customer {
   reviewVotes         ReviewVote[]
   storeCredit         StoreCreditEntry[]
   returns             ReturnRequest[]
+  wishlists           Wishlist[]
   // privacy center (spec §5.8): deletion runs after the grace period
   deletionRequestedAt DateTime?
   anonymizedAt        DateTime?

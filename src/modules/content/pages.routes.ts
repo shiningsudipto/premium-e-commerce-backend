@@ -4,6 +4,7 @@ import { ApiRouter } from "../../core/http.js";
 import { cursorQuery, pageArgs, toPage } from "../../core/pagination.js";
 import { prisma } from "../../lib/prisma.js";
 import { blockCatalog, blockTree } from "./blocks.schemas.js";
+import { productCard } from "../catalog/catalog.schemas.js";
 import * as pages from "./pages.service.js";
 
 const pageInput = z.object({
@@ -140,9 +141,14 @@ export const storePagesRouter = new ApiRouter("/v1/store", "Store content").rout
     publishedAt: z.date().nullable(),
     updatedAt: z.date(),
     preview: z.boolean(),
+    // what the blocks reference, resolved: image URLs by media ID, global sections' blocks by
+    // handle, and product cards (priced for the market) for hand-picked product grids
+    media: z.record(z.string(), z.object({ url: z.string(), alt: z.string().nullable(), width: z.number().nullable(), height: z.number().nullable() })),
+    sections: z.record(z.string(), z.unknown()),
+    products: z.record(z.string(), productCard),
   }),
-  handler: ({ params, query, res }) => {
+  handler: ({ params, query, res, ctx, actor }) => {
     if (query.preview) res.setHeader("cache-control", "no-store");
-    return pages.storePage(params.handle, query.preview);
+    return pages.storePage(params.handle, query.preview, ctx, actor);
   },
 });

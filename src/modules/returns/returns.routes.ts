@@ -6,6 +6,34 @@ import * as returns from "./returns.service.js";
 
 const returnStatus = z.enum(["REQUESTED", "APPROVED", "REJECTED", "LABEL_ISSUED", "IN_TRANSIT", "RECEIVED", "INSPECTED", "COMPLETED", "PARTIALLY_ACCEPTED"]);
 
+// What shoppers see of a return. Staff notes, refund IDs, inspection results and the customer ID
+// stay internal; only the fields listed here are sent.
+const shopperReturnLine = z.object({
+  id: z.string(),
+  orderLineId: z.string(),
+  quantity: z.number().int(),
+  reason: z.string(),
+  exchangeVariantId: z.string().nullable(),
+  acceptedQuantity: z.number().int().nullable(),
+});
+export const shopperReturn = z.object({
+  id: z.string(),
+  number: z.number().int(),
+  orderId: z.string(),
+  status: returnStatus,
+  resolution: z.enum(["REFUND", "STORE_CREDIT", "EXCHANGE"]),
+  customerNote: z.string().nullable(),
+  photoUrls: z.array(z.string()),
+  carrier: z.string().nullable(),
+  trackingNumber: z.string().nullable(),
+  labelUrl: z.string().nullable(),
+  creditMinor: z.number().int().nullable(),
+  exchangeOrderId: z.string().nullable(),
+  lines: z.array(shopperReturnLine),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
+
 // Customer portal (spec §6.5): own orders only (guests: the order their cart became).
 export const storeReturnsRouter = new ApiRouter("/v1/store/orders", "Store returns")
   .route({
@@ -29,6 +57,7 @@ export const storeReturnsRouter = new ApiRouter("/v1/store/orders", "Store retur
       note: z.string().max(2000).optional(),
       photoUrls: z.array(z.url()).max(10).optional(),
     }),
+    response: shopperReturn,
     handler: ({ actor, params, body }) => returns.requestReturn(actor!, params.id, body),
   })
   .route({
@@ -37,8 +66,24 @@ export const storeReturnsRouter = new ApiRouter("/v1/store/orders", "Store retur
     summary: "Returns for an order",
     auth: "shopper",
     params: idParam,
+    response: z.array(shopperReturn),
     handler: ({ actor, params }) => returns.shopperReturns(actor!, params.id),
   });
+
+// All of the signed-in customer's returns, newest first, with their order number.
+export const accountReturnsRouter = new ApiRouter("/v1/store/account", "Store returns").route({
+  method: "get",
+  path: "/returns",
+  summary: "The signed-in customer's returns across all orders, newest first",
+  auth: "customer",
+  permission: "self.orders.read",
+  query: cursorQuery,
+  response: z.object({
+    items: z.array(shopperReturn.extend({ orderNumber: z.number().int(), orderCurrency: z.string() })),
+    nextCursor: z.string().nullable(),
+  }),
+  handler: ({ actor, query }) => returns.customerReturns(actor!.id!, query),
+});
 
 export const adminReturnsRouter = new ApiRouter("/v1/admin/returns", "Returns")
   .route({

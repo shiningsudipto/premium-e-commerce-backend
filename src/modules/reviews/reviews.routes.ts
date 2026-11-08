@@ -4,6 +4,28 @@ import { ApiRouter } from "../../core/http.js";
 import { cursorQuery } from "../../core/pagination.js";
 import * as reviews from "./reviews.service.js";
 
+// What shoppers see: approved reviews with the reviewer's first name and last initial only.
+const publicReview = z.object({
+  id: z.string(),
+  rating: z.number().int(),
+  title: z.string().nullable(),
+  body: z.string(),
+  mediaUrls: z.array(z.string()),
+  verifiedBuyer: z.boolean(),
+  helpfulCount: z.number().int(),
+  reply: z.string().nullable(),
+  repliedAt: z.date().nullable(),
+  createdAt: z.date(),
+  author: z.string(),
+});
+const publicQuestion = z.object({
+  id: z.string(),
+  body: z.string(),
+  createdAt: z.date(),
+  answers: z.array(z.object({ id: z.string(), body: z.string(), createdAt: z.date() })),
+});
+const moderation = z.enum(["PENDING", "APPROVED", "REJECTED"]);
+
 export const storeReviewsRouter = new ApiRouter("/v1/store", "Store reviews & Q&A")
   .route({
     method: "get",
@@ -16,6 +38,18 @@ export const storeReviewsRouter = new ApiRouter("/v1/store", "Store reviews & Q&
       sort: z.enum(["newest", "helpful", "highest", "lowest"]).default("newest"),
       page: z.coerce.number().int().min(1).default(1),
       pageSize: z.coerce.number().int().min(1).max(50).default(10),
+    }),
+    response: z.object({
+      summary: z.object({
+        average: z.number().nullable(),
+        count: z.number().int(),
+        // number of approved reviews for each star rating, "1" to "5"
+        distribution: z.record(z.string(), z.number().int()),
+      }),
+      items: z.array(publicReview),
+      total: z.number().int(),
+      page: z.number().int(),
+      pageSize: z.number().int(),
     }),
     handler: ({ params, query }) => reviews.productReviews(params.handle, query),
   })
@@ -33,6 +67,8 @@ export const storeReviewsRouter = new ApiRouter("/v1/store", "Store reviews & Q&
       body: z.string().min(10).max(5000),
       mediaUrls: z.array(z.url()).max(6).optional(),
     }),
+    // status tells the shopper whether the review is live or waiting for moderation
+    response: publicReview.extend({ status: moderation }),
     handler: ({ actor, params, body }) => reviews.submitReview(actor!, params.handle, body),
   })
   .route({
@@ -44,6 +80,7 @@ export const storeReviewsRouter = new ApiRouter("/v1/store", "Store reviews & Q&
     flag: "reviews",
     params: idParam,
     status: 200,
+    response: z.object({ helpfulCount: z.number().int() }),
     handler: ({ actor, params }) => reviews.voteHelpful(actor!, params.id),
   })
   .route({
@@ -54,6 +91,7 @@ export const storeReviewsRouter = new ApiRouter("/v1/store", "Store reviews & Q&
     flag: "qna",
     params: handleParam,
     query: cursorQuery,
+    response: z.object({ items: z.array(publicQuestion), nextCursor: z.string().nullable() }),
     handler: ({ params, query }) => reviews.productQuestions(params.handle, query),
   })
   .route({
@@ -65,6 +103,7 @@ export const storeReviewsRouter = new ApiRouter("/v1/store", "Store reviews & Q&
     flag: "qna",
     params: handleParam,
     body: z.object({ body: z.string().min(5).max(1000) }),
+    response: z.object({ id: z.string(), body: z.string(), status: moderation, createdAt: z.date() }),
     handler: ({ actor, params, body }) => reviews.askQuestion(actor!, params.handle, body.body),
   });
 
