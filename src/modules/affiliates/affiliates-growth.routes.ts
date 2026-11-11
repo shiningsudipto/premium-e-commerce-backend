@@ -113,6 +113,19 @@ export const adminAffiliateProgramRouter = new ApiRouter("/v1/admin/affiliate-pr
     permission: "affiliates.read",
     params: idParam,
     query: z.object({ reveal: z.stringbool().default(false) }),
+    // `details` only comes back with ?reveal=true (Owner only)
+    response: z.array(
+      z.object({
+        id: z.string(),
+        affiliateId: z.string(),
+        type: z.string(),
+        label: z.string(),
+        masked: z.string(),
+        isDefault: z.boolean(),
+        createdAt: z.date(),
+        details: z.record(z.string(), z.string()).optional(),
+      }),
+    ),
     handler: ({ actor, params, query }) => growth.adminPayoutMethods(actor!, params.id, query.reveal),
   })
   .route({

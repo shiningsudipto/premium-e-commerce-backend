@@ -3,8 +3,9 @@ import { idParam, jsonObject } from "../../contracts/common.js";
 import { settings } from "../../contracts/settings.js";
 import { ApiRouter } from "../../core/http.js";
 import { currencyCode } from "../../core/money.js";
-import { cursorQuery } from "../../core/pagination.js";
+import { cursorQuery, pageArgs, pageOf, toPage } from "../../core/pagination.js";
 import { prisma } from "../../lib/prisma.js";
+import { RULE_SCOPES } from "./affiliates.engine.js";
 import * as affiliates from "./affiliates.service.js";
 
 const FLAG = "affiliates";
@@ -247,16 +248,187 @@ export const affiliateDashboardRouter = new ApiRouter("/v1/affiliate", "Affiliat
 // ── Admin (spec §7.8) ────────────────────────────────────────────────────────
 
 const status = z.enum(["PENDING", "ACTIVE", "SUSPENDED", "REJECTED", "CLOSED"]);
+const rewardType = z.enum(["CASH", "STORE_CREDIT", "LOYALTY_POINTS"]);
+
+// Response schemas for the admin screens (they also strip internal columns such as the
+// encrypted payout-details pointer).
+const adminTier = z.object({
+  id: z.string(),
+  handle: z.string(),
+  name: z.string(),
+  rewardType,
+  autoApprove: z.boolean(),
+  isDefault: z.boolean(),
+  position: z.number().int(),
+  minSalesMinor: z.number().int().nullable(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
+
+const adminLink = link.extend({
+  affiliateId: z.string(),
+  status: z.enum(["ACTIVE", "PENDING_APPROVAL", "DISABLED"]),
+  createdAt: z.date(),
+});
+
+const adminProfile = z.object({
+  id: z.string(),
+  customerId: z.string(),
+  status,
+  tierId: z.string().nullable(),
+  tier: adminTier.nullable(),
+  application: jsonObject,
+  termsVersion: z.string().nullable(),
+  termsAcceptedAt: z.date().nullable(),
+  customFields: jsonObject,
+  notes: z.string().nullable(),
+  decidedAt: z.date().nullable(),
+  decisionReason: z.string().nullable(),
+  version: z.number().int(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+  customer: z.object({ id: z.string(), email: z.string().nullable(), firstName: z.string().nullable(), lastName: z.string().nullable() }),
+  links: z.array(adminLink),
+  balances: z.object({
+    currency: z.string().nullable(),
+    pendingMinor: z.number().int(),
+    payableMinor: z.number().int(),
+    inPayoutMinor: z.number().int(),
+    paidMinor: z.number().int(),
+    reversedMinor: z.number().int(),
+  }),
+  stats: z.object({
+    clicks: z.number(),
+    conversions: z.number(),
+    conversionRate: z.number(),
+    salesMinor: z.number().int(),
+    earnings: z.record(z.string(), z.number()),
+    subIds: z.array(z.object({ subId: z.string().nullable(), clicks: z.number(), conversions: z.number() })),
+  }),
+});
+
+const adminListItem = z.object({
+  id: z.string(),
+  customerId: z.string(),
+  status,
+  tierId: z.string().nullable(),
+  tier: z.object({ name: z.string() }).nullable(),
+  customer: z.object({ email: z.string().nullable(), firstName: z.string().nullable(), lastName: z.string().nullable() }),
+  orderCount: z.number().int(),
+  // pending commission, and approved cash not yet in a payout
+  pendingMinor: z.number().int(),
+  payableMinor: z.number().int(),
+  currency: z.string().nullable(),
+  decidedAt: z.date().nullable(),
+  createdAt: z.date(),
+});
+
+const adminEarning = z.object({
+  id: z.string(),
+  kind: z.enum(["COMMISSION", "ADJUSTMENT", "REVERSAL"]),
+  status: z.enum(["PENDING", "APPROVED", "PAID", "REVERSED"]),
+  rewardType,
+  amountMinor: z.number().int(),
+  currency: z.string(),
+  reason: z.string().nullable(),
+  orderId: z.string().nullable(),
+  approvableAt: z.date().nullable(),
+  payoutId: z.string().nullable(),
+  createdAt: z.date(),
+});
+
+const adminPayout = z.object({
+  id: z.string(),
+  status: z.enum(["DRAFT", "APPROVED", "PROCESSING", "PAID", "FAILED", "CANCELLED"]),
+  amountMinor: z.number().int(),
+  currency: z.string(),
+  method: z.string(),
+  providerRef: z.string().nullable(),
+  paidAt: z.date().nullable(),
+  createdAt: z.date(),
+});
+
+const adminRule = z.object({
+  id: z.string(),
+  scope: z.enum(RULE_SCOPES),
+  scopeId: z.string(),
+  rule: z.object({
+    type: z.enum(["percent", "fixed_per_item", "fixed_per_order", "tiered"]),
+    percent: z.number().optional(),
+    amountMinor: z.number().int().optional(),
+    tiers: z.array(z.object({ minSalesMinor: z.number().int(), percent: z.number() })).optional(),
+    appliesTo: z.enum(["all", "first_order", "returning"]).optional(),
+  }),
+  priority: z.number().int(),
+  isActive: z.boolean(),
+  version: z.number().int(),
+  activeFrom: z.date().nullable(),
+  activeTo: z.date().nullable(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
 
 export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affiliates")
   .route({
     method: "get",
     path: "/",
-    summary: "List affiliates (filter PENDING for the applications queue)",
+    summary: "List affiliates (filter PENDING for the applications queue; q searches name, email and codes)",
     auth: "admin",
     permission: "affiliates.read",
-    query: cursorQuery.extend({ status: status.optional(), tierId: z.string().optional() }),
-    handler: ({ query }) => affiliates.listAffiliates(query),
+    query: cursorQuery.extend({ status: status.optional(), tierId: z.string().optional(), q: z.string().trim().max(100).optional() }),
+    response: pageOf(adminListItem),
+    handler: async ({ query }) => {
+      const q = query.q || undefined;
+      const rows = await prisma.affiliateProfile.findMany({
+        ...pageArgs(query),
+        where: {
+          status: query.status,
+          tierId: query.tierId,
+          ...(q
+            ? {
+                OR: [
+                  { customer: { email: { contains: q, mode: "insensitive" as const } } },
+                  { customer: { firstName: { contains: q, mode: "insensitive" as const } } },
+                  { customer: { lastName: { contains: q, mode: "insensitive" as const } } },
+                  { links: { some: { code: { contains: affiliates.normalizeRefCode(q) } } } },
+                ],
+              }
+            : {}),
+        },
+        include: {
+          customer: { select: { email: true, firstName: true, lastName: true } },
+          tier: { select: { name: true } },
+          _count: { select: { orders: true } },
+        },
+      });
+      const page = toPage(rows, query.limit);
+      const ids = page.items.map((r) => r.id);
+      const [pending, payable] = ids.length
+        ? await Promise.all([
+            prisma.affiliateEarning.groupBy({
+              by: ["affiliateId", "currency"],
+              where: { affiliateId: { in: ids }, status: "PENDING" },
+              _sum: { amountMinor: true },
+            }),
+            prisma.affiliateEarning.groupBy({
+              by: ["affiliateId", "currency"],
+              where: { affiliateId: { in: ids }, status: "APPROVED", rewardType: "CASH", payoutId: null },
+              _sum: { amountMinor: true },
+            }),
+          ])
+        : [[], []];
+      const total = (sums: typeof pending, id: string) => sums.filter((s) => s.affiliateId === id).reduce((n, s) => n + (s._sum.amountMinor ?? 0), 0);
+      return {
+        nextCursor: page.nextCursor,
+        items: page.items.map(({ _count, ...r }) => ({
+          ...r,
+          orderCount: _count.orders,
+          pendingMinor: total(pending, r.id),
+          payableMinor: total(payable, r.id),
+          currency: [...pending, ...payable].find((s) => s.affiliateId === r.id)?.currency ?? null,
+        })),
+      };
+    },
   })
   .route({
     method: "get",
@@ -265,6 +437,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     auth: "admin",
     permission: "affiliates.read",
     params: idParam,
+    response: adminProfile,
     handler: ({ params }) => affiliates.adminAffiliate(params.id),
   })
   .route({
@@ -275,6 +448,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     permission: "affiliates.manage",
     params: idParam,
     body: z.object({ version: z.number().int(), tierId: z.string().nullish(), notes: z.string().max(5000).nullish(), customFields: jsonObject.optional() }),
+    response: adminProfile,
     handler: ({ actor, params, body }) => affiliates.updateAffiliate(actor!, params.id, body),
   })
   .route({
@@ -286,6 +460,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     params: idParam,
     status: 200,
     body: z.object({ status, reason: z.string().max(500).optional() }),
+    response: adminProfile,
     handler: ({ actor, params, body }) => affiliates.decide(actor!, params.id, body.status, body.reason),
   })
   .route({
@@ -296,6 +471,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     permission: "affiliates.manage",
     params: idParam,
     body: z.object({ status: z.enum(["ACTIVE", "DISABLED"]) }),
+    response: adminLink,
     handler: ({ actor, params, body }) => affiliates.setLinkStatus(actor!, params.id, body.status),
   })
   .route({
@@ -306,6 +482,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     permission: "affiliates.read",
     params: idParam,
     query: cursorQuery,
+    response: pageOf(adminEarning),
     handler: ({ params, query }) => affiliates.earningsLedger(params.id, query),
   })
   .route({
@@ -323,6 +500,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
       currency: currencyCode,
       reason: z.string().min(3).max(500),
     }),
+    response: adminEarning,
     handler: ({ actor, params, body }) => affiliates.adjust(actor!, params.id, body),
   })
   .route({
@@ -333,6 +511,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     permission: "affiliates.read",
     params: idParam,
     query: cursorQuery,
+    response: pageOf(adminPayout),
     handler: ({ params, query }) => affiliates.payouts(params.id, query),
   })
   .route({
@@ -343,6 +522,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     permission: "affiliates.payouts.prepare",
     params: idParam,
     body: z.object({ method: z.enum(["bank", "mobile_wallet", "manual"]).optional() }),
+    response: adminPayout,
     handler: ({ actor, params, body }) => affiliates.preparePayout(actor!, params.id, body),
   })
   .route({
@@ -353,6 +533,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     permission: "affiliates.payouts.approve",
     params: idParam,
     status: 200,
+    response: adminPayout,
     handler: ({ actor, params }) => affiliates.movePayout(actor!, params.id, "APPROVED"),
   })
   .route({
@@ -364,6 +545,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     params: idParam,
     status: 200,
     body: z.object({ reference: z.string().min(1).max(200) }),
+    response: adminPayout,
     handler: ({ actor, params, body }) => affiliates.movePayout(actor!, params.id, "PAID", body),
   })
   .route({
@@ -374,6 +556,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     permission: "affiliates.payouts.prepare",
     params: idParam,
     status: 200,
+    response: adminPayout,
     handler: ({ actor, params }) => affiliates.movePayout(actor!, params.id, "CANCELLED"),
   })
   .route({
@@ -382,6 +565,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     summary: "List tiers",
     auth: "admin",
     permission: "affiliates.read",
+    response: z.array(adminTier),
     handler: () => prisma.affiliateTier.findMany({ orderBy: { position: "asc" } }),
   })
   .route({
@@ -391,6 +575,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     auth: "admin",
     permission: "affiliates.commission.write",
     body: affiliates.tierInput,
+    response: adminTier,
     handler: ({ actor, body }) => affiliates.saveTier(actor!, null, body),
   })
   .route({
@@ -401,6 +586,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     permission: "affiliates.commission.write",
     params: idParam,
     body: affiliates.tierInput,
+    response: adminTier,
     handler: ({ actor, params, body }) => affiliates.saveTier(actor!, params.id, body),
   })
   .route({
@@ -409,6 +595,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     summary: "List commission rules",
     auth: "admin",
     permission: "affiliates.read",
+    response: z.array(adminRule),
     handler: () => prisma.affiliateCommissionRule.findMany({ orderBy: [{ scope: "asc" }, { priority: "desc" }] }),
   })
   .route({
@@ -418,6 +605,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     auth: "admin",
     permission: "affiliates.commission.write",
     body: affiliates.ruleInput,
+    response: adminRule,
     handler: ({ actor, body }) => affiliates.saveRule(actor!, null, body),
   })
   .route({
@@ -428,6 +616,7 @@ export const adminAffiliatesRouter = new ApiRouter("/v1/admin/affiliates", "Affi
     permission: "affiliates.commission.write",
     params: idParam,
     body: affiliates.ruleInput,
+    response: adminRule,
     handler: ({ actor, params, body }) => affiliates.saveRule(actor!, params.id, body),
   });
 

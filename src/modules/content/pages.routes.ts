@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { handle, handleParam, idParam, seoInput } from "../../contracts/common.js";
 import { ApiRouter } from "../../core/http.js";
-import { cursorQuery, pageArgs, toPage } from "../../core/pagination.js";
+import { cursorQuery, pageArgs, pageOf, toPage } from "../../core/pagination.js";
 import { prisma } from "../../lib/prisma.js";
 import { blockCatalog, blockTree } from "./blocks.schemas.js";
 import { productCard } from "../catalog/catalog.schemas.js";
@@ -16,6 +16,47 @@ const pageInput = z.object({
   publishAt: z.coerce.date().nullish(),
 });
 
+// Response shapes for the admin editor (blocks and SEO are stored JSON, read back as-is).
+const pageKind = z.enum(["PAGE", "SECTION"]);
+const pageStatus = z.enum(["DRAFT", "ACTIVE", "ARCHIVED"]);
+const pageSummary = z.object({
+  id: z.string(),
+  handle: z.string(),
+  title: z.string(),
+  kind: pageKind,
+  status: pageStatus,
+  publishAt: z.date().nullable(),
+  publishedAt: z.date().nullable(),
+  updatedAt: z.date(),
+  createdAt: z.date(),
+});
+const adminPage = pageSummary.extend({
+  blocks: z.unknown(),
+  seo: z.unknown(),
+  version: z.number(),
+  publishedVersionId: z.string().nullable(),
+  published: z.object({ id: z.string(), number: z.number(), createdAt: z.date() }).nullable(),
+  hasUnpublishedChanges: z.boolean(),
+});
+const blockDefinition = z.object({
+  type: z.string(),
+  label: z.string(),
+  group: z.enum(["layout", "content", "commerce", "marketing", "advanced"]),
+  container: z.boolean(),
+  permission: z.string().nullable(),
+  defaults: z.record(z.string(), z.unknown()),
+  // the block's props as JSON Schema (z.toJSONSchema), for the editor's generated forms
+  schema: z.record(z.string(), z.unknown()),
+});
+const pageVersion = z.object({
+  id: z.string(),
+  number: z.number(),
+  title: z.string(),
+  note: z.string().nullable(),
+  createdById: z.string().nullable(),
+  createdAt: z.date(),
+});
+
 export const adminPagesRouter = new ApiRouter("/v1/admin", "Page builder")
   .route({
     method: "get",
@@ -23,6 +64,7 @@ export const adminPagesRouter = new ApiRouter("/v1/admin", "Page builder")
     summary: "Block library: each block's JSON Schema, defaults and editor metadata",
     auth: "admin",
     permission: "content.pages.write",
+    response: z.array(blockDefinition),
     handler: () => blockCatalog(),
   })
   .route({
@@ -31,16 +73,55 @@ export const adminPagesRouter = new ApiRouter("/v1/admin", "Page builder")
     summary: "List pages and global sections",
     auth: "admin",
     permission: "content.pages.write",
-    query: cursorQuery.extend({ kind: z.enum(["PAGE", "SECTION"]).optional() }),
-    handler: async ({ query }) =>
-      toPage(
+    query: cursorQuery.extend({
+      kind: pageKind.optional(),
+      status: pageStatus.optional(),
+      q: z.string().trim().max(200).optional(),
+    }),
+    response: pageOf(pageSummary.extend({ publishedVersionNumber: z.number().nullable(), hasUnpublishedChanges: z.boolean() })),
+    handler: async ({ query }) => {
+      const page = toPage(
         await prisma.page.findMany({
           ...pageArgs(query),
-          where: { kind: query.kind },
-          select: { id: true, handle: true, title: true, kind: true, status: true, publishAt: true, publishedAt: true, updatedAt: true, createdAt: true },
+          where: {
+            kind: query.kind,
+            status: query.status,
+            ...(query.q
+              ? { OR: [{ title: { contains: query.q, mode: "insensitive" as const } }, { handle: { contains: query.q, mode: "insensitive" as const } }] }
+              : {}),
+          },
+          select: {
+            id: true,
+            handle: true,
+            title: true,
+            kind: true,
+            status: true,
+            publishAt: true,
+            publishedAt: true,
+            updatedAt: true,
+            createdAt: true,
+            blocks: true,
+            seo: true,
+            publishedVersionId: true,
+          },
         }),
         query.limit,
-      ),
+      );
+      // "draft has unpublished changes", compared the same way as the single-page view
+      const published = await prisma.pageVersion.findMany({
+        where: { id: { in: page.items.flatMap((p) => (p.publishedVersionId ? [p.publishedVersionId] : [])) } },
+        select: { id: true, number: true, title: true, blocks: true, seo: true },
+      });
+      const byId = new Map(published.map((v) => [v.id, v]));
+      return {
+        ...page,
+        items: page.items.map(({ blocks, seo, publishedVersionId, ...p }) => {
+          const v = publishedVersionId ? byId.get(publishedVersionId) : undefined;
+          const changed = !v || v.title !== p.title || JSON.stringify(v.blocks) !== JSON.stringify(blocks) || JSON.stringify(v.seo) !== JSON.stringify(seo);
+          return { ...p, publishedVersionNumber: v?.number ?? null, hasUnpublishedChanges: changed };
+        }),
+      };
+    },
   })
   .route({
     method: "get",
@@ -49,6 +130,7 @@ export const adminPagesRouter = new ApiRouter("/v1/admin", "Page builder")
     auth: "admin",
     permission: "content.pages.write",
     params: idParam,
+    response: adminPage,
     handler: ({ params }) => pages.getPage(params.id),
   })
   .route({
@@ -58,6 +140,7 @@ export const adminPagesRouter = new ApiRouter("/v1/admin", "Page builder")
     auth: "admin",
     permission: "content.pages.write",
     body: pageInput,
+    response: adminPage,
     handler: ({ actor, body }) => pages.savePage(actor!, null, body),
   })
   .route({
@@ -68,6 +151,7 @@ export const adminPagesRouter = new ApiRouter("/v1/admin", "Page builder")
     permission: "content.pages.write",
     params: idParam,
     body: pageInput.extend({ version: z.number().int() }),
+    response: adminPage,
     handler: ({ actor, params, body }) => pages.savePage(actor!, params.id, body),
   })
   .route({
@@ -79,6 +163,7 @@ export const adminPagesRouter = new ApiRouter("/v1/admin", "Page builder")
     params: idParam,
     status: 200,
     body: z.object({ note: z.string().max(200).optional() }),
+    response: adminPage,
     handler: ({ actor, params, body }) => pages.publish(actor!, params.id, body.note),
   })
   .route({
@@ -90,6 +175,7 @@ export const adminPagesRouter = new ApiRouter("/v1/admin", "Page builder")
     params: idParam,
     status: 200,
     body: z.object({ status: z.enum(["DRAFT", "ARCHIVED"]).default("DRAFT") }),
+    response: adminPage,
     handler: ({ actor, params, body }) => pages.unpublish(actor!, params.id, body.status),
   })
   .route({
@@ -99,6 +185,7 @@ export const adminPagesRouter = new ApiRouter("/v1/admin", "Page builder")
     auth: "admin",
     permission: "content.pages.write",
     params: idParam,
+    response: z.array(pageVersion),
     handler: ({ params }) => pages.versions(params.id),
   })
   .route({
@@ -110,6 +197,7 @@ export const adminPagesRouter = new ApiRouter("/v1/admin", "Page builder")
     params: idParam,
     status: 200,
     body: z.object({ versionId: z.string() }),
+    response: adminPage,
     handler: ({ actor, params, body }) => pages.rollback(actor!, params.id, body.versionId),
   })
   .route({

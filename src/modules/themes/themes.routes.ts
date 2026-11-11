@@ -14,6 +14,25 @@ const themeInput = z.object({
   socialImageMediaId: z.string().nullish(),
 });
 
+// What the admin editor reads: the stored theme, the channels it is live on and its WCAG warnings.
+const adminTheme = z.object({
+  id: z.string(),
+  handle: z.string(),
+  name: z.string(),
+  tokens: themeTokens,
+  customCss: z.string().nullable(),
+  logoMediaId: z.string().nullable(),
+  faviconMediaId: z.string().nullable(),
+  socialImageMediaId: z.string().nullable(),
+  version: z.number(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+  channels: z.array(z.object({ id: z.string(), handle: z.string() })),
+  contrastWarnings: z.array(
+    z.object({ mode: z.enum(["light", "dark"]), foreground: z.string(), background: z.string(), ratio: z.number(), required: z.number() }),
+  ),
+});
+
 export const adminThemesRouter = new ApiRouter("/v1/admin/themes", "Themes")
   .route({
     method: "get",
@@ -21,6 +40,7 @@ export const adminThemesRouter = new ApiRouter("/v1/admin/themes", "Themes")
     summary: "List themes with contrast warnings",
     auth: "admin",
     permission: "theme.write",
+    response: z.array(adminTheme),
     handler: () => themes.listThemes(),
   })
   .route({
@@ -30,6 +50,7 @@ export const adminThemesRouter = new ApiRouter("/v1/admin/themes", "Themes")
     auth: "admin",
     permission: "theme.write",
     params: idParam,
+    response: adminTheme,
     handler: ({ params }) => themes.getTheme(params.id),
   })
   .route({
@@ -39,6 +60,7 @@ export const adminThemesRouter = new ApiRouter("/v1/admin/themes", "Themes")
     auth: "admin",
     permission: "theme.write",
     body: themeInput,
+    response: adminTheme,
     handler: ({ actor, body }) => themes.saveTheme(actor!, null, body),
   })
   .route({
@@ -49,6 +71,7 @@ export const adminThemesRouter = new ApiRouter("/v1/admin/themes", "Themes")
     permission: "theme.write",
     params: idParam,
     body: themeInput.extend({ version: z.number().int() }),
+    response: adminTheme,
     handler: ({ actor, params, body }) => themes.saveTheme(actor!, params.id, body),
   })
   .route({
@@ -60,6 +83,7 @@ export const adminThemesRouter = new ApiRouter("/v1/admin/themes", "Themes")
     params: idParam,
     status: 200,
     body: z.object({ channelId: z.string() }),
+    response: adminTheme,
     handler: ({ actor, params, body }) => themes.activate(actor!, params.id, body.channelId),
   })
   .route({
@@ -71,6 +95,7 @@ export const adminThemesRouter = new ApiRouter("/v1/admin/themes", "Themes")
     params: idParam,
     status: 200,
     body: z.object({ hours: z.number().int().min(1).max(168).default(24) }),
+    response: z.object({ token: z.string(), expiresAt: z.string() }),
     handler: ({ params, body }) => themes.previewToken(params.id, body.hours),
   });
 

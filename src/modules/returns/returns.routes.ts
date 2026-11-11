@@ -85,6 +85,39 @@ export const accountReturnsRouter = new ApiRouter("/v1/store/account", "Store re
   handler: ({ actor, query }) => returns.customerReturns(actor!.id!, query),
 });
 
+// Staff view of a return: everything the shopper sees plus notes, inspection and settlement.
+const adminReturn = z.object({
+  id: z.string(),
+  number: z.number().int(),
+  orderId: z.string(),
+  customerId: z.string().nullable(),
+  status: returnStatus,
+  resolution: z.enum(["REFUND", "STORE_CREDIT", "EXCHANGE"]),
+  customerNote: z.string().nullable(),
+  photoUrls: z.array(z.string()),
+  staffNote: z.string().nullable(),
+  carrier: z.string().nullable(),
+  trackingNumber: z.string().nullable(),
+  labelUrl: z.string().nullable(),
+  refundId: z.string().nullable(),
+  creditMinor: z.number().int().nullable(),
+  exchangeOrderId: z.string().nullable(),
+  version: z.number().int(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+  lines: z.array(
+    z.object({
+      id: z.string(),
+      orderLineId: z.string(),
+      quantity: z.number().int(),
+      reason: z.string(),
+      exchangeVariantId: z.string().nullable(),
+      inspection: z.enum(["RESTOCK", "WRITE_OFF", "REJECT"]).nullable(),
+      acceptedQuantity: z.number().int().nullable(),
+    }),
+  ),
+});
+
 export const adminReturnsRouter = new ApiRouter("/v1/admin/returns", "Returns")
   .route({
     method: "get",
@@ -93,6 +126,10 @@ export const adminReturnsRouter = new ApiRouter("/v1/admin/returns", "Returns")
     auth: "admin",
     permission: "orders.read",
     query: cursorQuery.extend({ status: returnStatus.optional() }),
+    response: z.object({
+      items: z.array(adminReturn.extend({ order: z.object({ number: z.number().int(), email: z.string() }) })),
+      nextCursor: z.string().nullable(),
+    }),
     handler: ({ query }) => returns.listReturns(query),
   })
   .route({
@@ -102,6 +139,33 @@ export const adminReturnsRouter = new ApiRouter("/v1/admin/returns", "Returns")
     auth: "admin",
     permission: "orders.read",
     params: idParam,
+    response: adminReturn.extend({
+      order: z.object({
+        id: z.string(),
+        number: z.number().int(),
+        email: z.string(),
+        currency: z.string(),
+        taxInclusive: z.boolean(),
+        customerId: z.string().nullable(),
+        lines: z.array(
+          z.object({
+            id: z.string(),
+            productId: z.string(),
+            variantId: z.string(),
+            titleSnapshot: z.string(),
+            variantTitle: z.string(),
+            skuSnapshot: z.string(),
+            unitPriceMinor: z.number().int(),
+            quantity: z.number().int(),
+            discountMinor: z.number().int(),
+            taxMinor: z.number().int(),
+            totalMinor: z.number().int(),
+            fulfilledQuantity: z.number().int(),
+            refundedQuantity: z.number().int(),
+          }),
+        ),
+      }),
+    }),
     handler: ({ params }) => returns.getReturn(params.id),
   })
   .route({
@@ -113,6 +177,7 @@ export const adminReturnsRouter = new ApiRouter("/v1/admin/returns", "Returns")
     params: idParam,
     status: 200,
     body: z.object({ status: z.enum(["APPROVED", "REJECTED"]), note: z.string().max(1000).optional() }),
+    response: adminReturn,
     handler: ({ actor, params, body }) => returns.decide(actor!, params.id, body.status, body.note),
   })
   .route({
@@ -129,6 +194,7 @@ export const adminReturnsRouter = new ApiRouter("/v1/admin/returns", "Returns")
       trackingNumber: z.string().max(100).optional(),
       labelUrl: z.url().optional(),
     }),
+    response: adminReturn,
     handler: ({ actor, params, body }) => returns.updateShipping(actor!, params.id, body.status, body),
   })
   .route({
@@ -142,6 +208,7 @@ export const adminReturnsRouter = new ApiRouter("/v1/admin/returns", "Returns")
     body: z.object({
       lines: z.array(z.object({ lineId: z.string(), result: z.enum(["RESTOCK", "WRITE_OFF", "REJECT"]), acceptedQuantity: z.number().int().min(0) })).min(1),
     }),
+    response: adminReturn,
     handler: ({ actor, params, body }) => returns.inspect(actor!, params.id, body),
   })
   .route({
@@ -154,5 +221,6 @@ export const adminReturnsRouter = new ApiRouter("/v1/admin/returns", "Returns")
     params: idParam,
     status: 200,
     body: z.object({ reference: z.string().max(200).optional() }),
+    response: adminReturn,
     handler: ({ actor, params, body }) => returns.complete(actor!, params.id, body),
   });

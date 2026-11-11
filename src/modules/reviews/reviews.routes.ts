@@ -107,6 +107,35 @@ export const storeReviewsRouter = new ApiRouter("/v1/store", "Store reviews & Q&
     handler: ({ actor, params, body }) => reviews.askQuestion(actor!, params.handle, body.body),
   });
 
+// Staff view of a review row (moderation). The reviewer's email is shown to staff only.
+const adminReview = z.object({
+  id: z.string(),
+  productId: z.string(),
+  customerId: z.string(),
+  rating: z.number().int(),
+  title: z.string().nullable(),
+  body: z.string(),
+  mediaUrls: z.array(z.string()),
+  verifiedBuyer: z.boolean(),
+  status: moderation,
+  helpfulCount: z.number().int(),
+  reply: z.string().nullable(),
+  repliedAt: z.date().nullable(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
+const adminAnswer = z.object({ id: z.string(), body: z.string(), authorId: z.string(), createdAt: z.date() });
+const adminQuestion = z.object({
+  id: z.string(),
+  productId: z.string(),
+  customerId: z.string().nullable(),
+  body: z.string(),
+  status: moderation,
+  createdAt: z.date(),
+  answers: z.array(adminAnswer),
+});
+const queueProduct = z.object({ handle: z.string(), title: z.string() });
+
 export const adminReviewsRouter = new ApiRouter("/v1/admin/moderation", "Reviews & Q&A")
   .route({
     method: "get",
@@ -118,7 +147,25 @@ export const adminReviewsRouter = new ApiRouter("/v1/admin/moderation", "Reviews
       kind: z.enum(["reviews", "questions"]).default("reviews"),
       status: z.enum(["PENDING", "APPROVED", "REJECTED"]).default("PENDING"),
     }),
-    handler: ({ query }) => reviews.moderationQueue(query),
+    // kind echoes the query so clients can tell the two page shapes apart
+    response: z.discriminatedUnion("kind", [
+      z.object({
+        kind: z.literal("reviews"),
+        items: z.array(
+          adminReview.extend({
+            product: queueProduct,
+            customer: z.object({ email: z.string().nullable(), firstName: z.string().nullable(), lastName: z.string().nullable() }),
+          }),
+        ),
+        nextCursor: z.string().nullable(),
+      }),
+      z.object({
+        kind: z.literal("questions"),
+        items: z.array(adminQuestion.extend({ product: queueProduct })),
+        nextCursor: z.string().nullable(),
+      }),
+    ]),
+    handler: async ({ query }) => ({ kind: query.kind, ...(await reviews.moderationQueue(query)) }),
   })
   .route({
     method: "patch",
@@ -128,6 +175,7 @@ export const adminReviewsRouter = new ApiRouter("/v1/admin/moderation", "Reviews
     permission: "reviews.moderate",
     params: idParam,
     body: z.object({ status: z.enum(["APPROVED", "REJECTED"]).optional(), reply: z.string().max(2000).nullish() }),
+    response: adminReview,
     handler: ({ actor, params, body }) => reviews.moderateReview(actor!, params.id, body),
   })
   .route({
@@ -138,5 +186,6 @@ export const adminReviewsRouter = new ApiRouter("/v1/admin/moderation", "Reviews
     permission: "reviews.moderate",
     params: idParam,
     body: z.object({ status: z.enum(["APPROVED", "REJECTED"]).optional(), answer: z.string().min(1).max(2000).optional() }),
+    response: adminQuestion,
     handler: ({ actor, params, body }) => reviews.moderateQuestion(actor!, params.id, body),
   });
