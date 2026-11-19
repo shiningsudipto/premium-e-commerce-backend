@@ -36,8 +36,12 @@ let sofa: Awaited<ReturnType<typeof stockedProduct>>;
 let paidOrderId: string;
 
 const eventFor = async (type: string, orderId: string): Promise<DomainEvent> => {
-  const rows = await prisma.outboxEvent.findMany({ where: { type }, orderBy: { occurredAt: "desc" }, take: 50 });
-  const row = rows.find((r) => (r.payload as { orderId?: string }).orderId === orderId)!;
+  // filter on the order in the database: on a busy shared database the test's own event may not be
+  // among the latest few of its type
+  const row = (await prisma.outboxEvent.findFirst({
+    where: { type, payload: { path: ["orderId"], equals: orderId } },
+    orderBy: { occurredAt: "desc" },
+  }))!;
   return {
     id: row.id,
     type: row.type,
@@ -123,6 +127,14 @@ describe("recommendations (spec §6.2)", () => {
 
     const recent = await api().get(`/v1/store/recommendations?placement=recently_viewed&productIds=${sofa.productId},nope,${item.productId}`).expect(200);
     expect(recent.body.items.map((p: { id: string }) => p.id)).toEqual([sofa.productId, item.productId]);
+
+    // without hand-picked relations, related and complete-the-look fall back to products sharing
+    // categories or tags (this query used to fail with "operator does not exist: text = text[]")
+    for (const placement of ["related", "complete_the_look"]) {
+      const res = await api().get(`/v1/store/recommendations?placement=${placement}&productId=${item.productId}&limit=4`).expect(200);
+      expect(Array.isArray(res.body.items)).toBe(true);
+      expect(res.body.items.map((p: { id: string }) => p.id)).not.toContain(item.productId);
+    }
   });
 });
 
@@ -432,6 +444,37 @@ describe("affiliate growth (spec §7, Phases 3–4)", () => {
     await api().get(`/v1/admin/affiliate-program/affiliates/${profileId}/payout-methods?reveal=true`).set(bearer(admin.token)).expect(403);
     const revealed = await api().get(`/v1/admin/affiliate-program/affiliates/${profileId}/payout-methods?reveal=true`).set(bearer(owner.token)).expect(200);
     expect(revealed.body[0].details.walletNumber).toBe("01712345678");
+
+    // a second method can become the default; renaming never touches the encrypted number
+    const nagad = await api()
+      .post("/v1/affiliate/payout-methods")
+      .set(bearer(affiliate.token))
+      .send({ type: "mobile_wallet", label: "Nagad", details: { accountName: "Test Affiliate", walletNumber: "01812345679" } })
+      .expect(201);
+    const renamed = await api()
+      .patch(`/v1/affiliate/payout-methods/${nagad.body.id}`)
+      .set(bearer(affiliate.token))
+      .send({ label: "Rocket", isDefault: true })
+      .expect(200);
+    expect(renamed.body).toMatchObject({ label: "Rocket", isDefault: true, masked: "•••• 5679" });
+    const afterSwitch = await api().get("/v1/affiliate/payout-methods").set(bearer(affiliate.token)).expect(200);
+    expect(afterSwitch.body.filter((m: { isDefault: boolean }) => m.isDefault)).toHaveLength(1);
+    // removing the default hands it back to the remaining method
+    await api().delete(`/v1/affiliate/payout-methods/${nagad.body.id}`).set(bearer(affiliate.token)).expect(204);
+    const afterRemove = await api().get("/v1/affiliate/payout-methods").set(bearer(affiliate.token)).expect(200);
+    expect(afterRemove.body).toHaveLength(1);
+    expect(afterRemove.body[0]).toMatchObject({ label: "bKash", isDefault: true });
+
+    // the affiliate's tier, with the period it's measured over and what the next tier needs
+    const tier = await api().get("/v1/affiliate/tier").set(bearer(affiliate.token)).expect(200);
+    expect(tier.body).toHaveProperty("current");
+    expect(typeof tier.body.periodSalesMinor).toBe("number");
+    expect(tier.body).toHaveProperty("next");
+
+    // the balance tells the affiliate the payout minimum and schedule
+    const balance = await api().get("/v1/affiliate/balance").set(bearer(affiliate.token)).expect(200);
+    expect(balance.body).toHaveProperty("payoutMinMinor");
+    expect(["weekly", "monthly", "on_request"]).toContain(balance.body.payoutSchedule);
 
     await api()
       .post(`/v1/admin/affiliates/${profileId}/adjustments`)

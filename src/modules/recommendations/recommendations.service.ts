@@ -28,7 +28,8 @@ async function similar(productId: string, exclude: string[], limit: number) {
          cats AS (SELECT "categoryId" FROM "ProductCategory" WHERE "productId" = ${productId})
     SELECT p."id",
       (SELECT COUNT(*) FROM "ProductCategory" pc WHERE pc."productId" = p."id" AND pc."categoryId" IN (SELECT "categoryId" FROM cats)) * 2
-      + (SELECT COUNT(*) FROM unnest(p."tags") t WHERE t = ANY((SELECT "tags" FROM src))) AS "score"
+      -- the source's tags as rows: comparing a tag with the whole array (= ANY(subquery)) fails
+      + (SELECT COUNT(*) FROM unnest(p."tags") t WHERE t IN (SELECT unnest("tags") FROM src)) AS "score"
     FROM "Product" p
     WHERE ${visible} AND p."id" <> ALL(${exclude}::text[])
     ORDER BY "score" DESC, p."publishedAt" DESC NULLS LAST

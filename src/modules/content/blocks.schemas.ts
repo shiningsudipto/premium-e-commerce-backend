@@ -76,6 +76,19 @@ export const blockRegistry: Record<string, BlockDef> = {
     props: z.object({ title: z.string().max(200).optional(), collectionHandles: z.array(z.string()).min(1).max(12) }),
     defaults: { collectionHandles: [] },
   },
+  // Product recommendations (spec §6.2) on a CMS page: what's selling now (shared, cached), or the
+  // shopper's recently viewed pieces (kept in their browser, rendered there). Product-specific
+  // placements need a product and live on the product page and bag instead.
+  recommendations: {
+    label: "Recommendations",
+    group: "commerce",
+    props: z.object({
+      title: z.string().max(200).optional(),
+      placement: z.enum(["trending", "recently_viewed"]),
+      limit: z.number().int().min(1).max(24).default(8),
+    }),
+    defaults: { placement: "trending", limit: 8 },
+  },
   testimonial: {
     label: "Testimonials",
     group: "marketing",

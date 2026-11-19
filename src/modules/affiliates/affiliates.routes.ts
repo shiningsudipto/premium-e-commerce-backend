@@ -34,6 +34,66 @@ const profile = z.object({
   createdAt: z.date(),
 });
 
+// Tier view for the dashboard: name, reward type, the automatic-ladder threshold and the tier's
+// own commission rule (if one is active), without the tier's internal settings.
+const tierRule = z.object({
+  type: z.enum(["percent", "fixed_per_item", "fixed_per_order", "tiered"]),
+  percent: z.number().optional(),
+  amountMinor: z.number().int().optional(),
+  appliesTo: z.enum(["all", "first_order", "returning"]).optional(),
+});
+
+const dashboardTier = z.object({
+  name: z.string(),
+  rewardType: z.enum(["CASH", "STORE_CREDIT", "LOYALTY_POINTS"]),
+  minSalesMinor: z.number().int().nullable(),
+  commission: tierRule.nullable(),
+});
+
+async function tierCommission(tierId: string) {
+  const now = new Date();
+  const rows = await prisma.affiliateCommissionRule.findMany({
+    where: {
+      scope: "tier",
+      scopeId: tierId,
+      isActive: true,
+      AND: [{ OR: [{ activeFrom: null }, { activeFrom: { lte: now } }] }, { OR: [{ activeTo: null }, { activeTo: { gt: now } }] }],
+    },
+    orderBy: [{ priority: "desc" }, { version: "desc" }],
+  });
+  for (const r of rows) {
+    const parsed = tierRule.safeParse(r.rule);
+    if (parsed.success) return parsed.data;
+  }
+  return null;
+}
+
+type DashboardProfile = Awaited<ReturnType<typeof affiliates.requireActiveAffiliate>>;
+
+// Mirrors evaluateTiers(): tiers with a sales threshold form the automatic ladder (the highest
+// threshold reached wins); tiers assigned by hand outside the ladder are left alone.
+async function tierProgress(profile: DashboardProfile) {
+  const [ladder, fallback, periodDays, periodSalesMinor] = await Promise.all([
+    prisma.affiliateTier.findMany({ where: { minSalesMinor: { not: null } }, orderBy: { minSalesMinor: "asc" } }),
+    prisma.affiliateTier.findFirst({ where: { isDefault: true } }),
+    settings.get("affiliate.tier_period_days"),
+    affiliates.periodSales(profile.id),
+  ]);
+  const automatic = ladder.length > 0 && (!profile.tierId || profile.tierId === fallback?.id || ladder.some((t) => t.id === profile.tierId));
+  const currentMin = profile.tier?.minSalesMinor ?? 0;
+  const next = automatic ? ladder.find((t) => t.id !== profile.tierId && t.minSalesMinor! > currentMin) : undefined;
+  const [currentRule, nextRule] = await Promise.all([profile.tier ? tierCommission(profile.tier.id) : null, next ? tierCommission(next.id) : null]);
+  return {
+    current: profile.tier
+      ? { name: profile.tier.name, rewardType: profile.tier.rewardType, minSalesMinor: profile.tier.minSalesMinor, commission: currentRule }
+      : null,
+    automatic,
+    periodDays,
+    periodSalesMinor,
+    next: next ? { name: next.name, rewardType: next.rewardType, minSalesMinor: next.minSalesMinor!, commission: nextRule } : null,
+  };
+}
+
 // ── Storefront: apply + click beacon ─────────────────────────────────────────
 
 export const storeAffiliateRouter = new ApiRouter("/v1/store/affiliate", "Store affiliate")
@@ -141,8 +201,38 @@ export const affiliateDashboardRouter = new ApiRouter("/v1/affiliate", "Affiliat
       inPayoutMinor: z.number().int(),
       paidMinor: z.number().int(),
       reversedMinor: z.number().int(),
+      // payout rules the dashboard shows next to the balance: the smallest payable amount, and
+      // whether the affiliate can ask for a payout (on_request) or payouts are batched by staff
+      payoutMinMinor: z.number().int(),
+      payoutSchedule: z.enum(["weekly", "monthly", "on_request"]),
     }),
-    handler: async ({ actor }) => affiliates.balances((await affiliates.requireActiveAffiliate(actor)).id),
+    handler: async ({ actor }) => {
+      const { id } = await affiliates.requireActiveAffiliate(actor);
+      const [balances, payoutMinMinor, payoutSchedule] = await Promise.all([
+        affiliates.balances(id),
+        settings.get("affiliate.payout_min_minor"),
+        settings.get("affiliate.payout_schedule"),
+      ]);
+      return { ...balances, payoutMinMinor, payoutSchedule };
+    },
+  })
+  .route({
+    method: "get",
+    path: "/tier",
+    summary: "Current tier, its rewards and commission, and progress towards the next automatic tier",
+    auth: "customer",
+    permission: "affiliate.stats.read",
+    flag: FLAG,
+    response: z.object({
+      current: dashboardTier.nullable(),
+      // false when tiers are assigned by hand only, or the affiliate's tier was set by staff
+      automatic: z.boolean(),
+      periodDays: z.number().int(),
+      // attributed sales over the trailing period (what automatic tier changes look at)
+      periodSalesMinor: z.number().int(),
+      next: dashboardTier.extend({ minSalesMinor: z.number().int() }).nullable(),
+    }),
+    handler: async ({ actor }) => tierProgress(await affiliates.requireActiveAffiliate(actor)),
   })
   .route({
     method: "get",

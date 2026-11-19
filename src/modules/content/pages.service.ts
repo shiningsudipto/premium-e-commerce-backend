@@ -9,6 +9,8 @@ import { prisma } from "../../lib/prisma.js";
 import type { RequestContext } from "../../core/request-context.js";
 import { validateBlocks, type Block } from "./blocks.schemas.js";
 import { resolveRefs } from "./page-refs.js";
+import { translatePage, type PageTranslation } from "../translations/translations.engine.js";
+import { translationFor, wantsTranslation } from "../translations/translations.service.js";
 import { redirectOnHandleChange } from "./content.service.js";
 
 type Tx = Prisma.TransactionClient;
@@ -176,7 +178,9 @@ export async function previewToken(id: string, hours: number) {
 
 // Storefront read: the published version, or the draft with a valid preview token.
 export async function storePage(handle: string, preview: string | undefined, ctx: RequestContext, actor: Actor | undefined) {
-  const page = await loadStorePage(handle, preview);
+  const source = await loadStorePage(handle, preview);
+  // Bangla (or another market language): the translated title, SEO and block tree, if there is one
+  const page = wantsTranslation(ctx) ? translatePage(source, await translationFor<PageTranslation>("PAGE", source.id, ctx.locale)) : source;
   return { ...page, ...(await resolveRefs(page.blocks, ctx, actor)) };
 }
 
@@ -186,6 +190,7 @@ async function loadStorePage(handle: string, preview?: string) {
     const claims = await verifyToken(preview, ["preview"]).catch(() => null);
     if (!page || claims?.sub !== `page:${page.id}`) throw notFound("Page");
     return {
+      id: page.id,
       handle: page.handle,
       kind: page.kind,
       title: page.title,
@@ -199,6 +204,7 @@ async function loadStorePage(handle: string, preview?: string) {
   if (!page || page.status !== "ACTIVE" || !page.publishedVersionId) throw notFound("Page");
   const v = await prisma.pageVersion.findUniqueOrThrow({ where: { id: page.publishedVersionId } });
   return {
+    id: page.id,
     handle: page.handle,
     kind: page.kind,
     title: v.title,

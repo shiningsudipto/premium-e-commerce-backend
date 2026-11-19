@@ -105,6 +105,22 @@ export async function tagsFor(event: DomainEvent): Promise<string[]> {
     }
     case "menu.updated":
       return [`menu:${d.handle}`];
+    // a translation changes what a cached page shows in that language: refresh the same tags as the content
+    case "translation.updated":
+      switch (d.entityType) {
+        case "PRODUCT":
+          return [`product:${d.entityId}`, `product:handle:${d.handle}`, "products"];
+        case "CATEGORY":
+          return [`category:${d.handle}`, "categories", "products"];
+        case "COLLECTION":
+          return [`collection:${d.handle}`, "products"];
+        case "PAGE":
+          return d.kind === "SECTION" ? [`section:${d.handle}`] : [`page:${d.handle}`];
+        case "MENU":
+          return [`menu:${d.handle}`];
+        default:
+          return [];
+      }
     case "redirect.updated":
       return ["redirects"];
     case "setting.updated":
@@ -134,6 +150,7 @@ const revalidateTypes = new Set([
   "review.rejected",
   "question.approved",
   "menu.updated",
+  "translation.updated",
   "redirect.updated",
   "setting.updated",
   "flag.updated",

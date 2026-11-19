@@ -91,6 +91,15 @@ describe("audit diff", () => {
 describe("revalidation tags (spec §3.5)", () => {
   const event = (type: string, data: Record<string, unknown>) => ({ id: "e1", type, version: 1, occurredAt: "", actor: { type: "system" as const }, data });
 
+  it("refreshes the translated content's own tags when a translation changes", async () => {
+    const t = (data: Record<string, unknown>) => tagsFor(event("translation.updated", { locale: "bn", ...data }));
+    expect(await t({ entityType: "PRODUCT", entityId: "p1", handle: "bag" })).toEqual(["product:p1", "product:handle:bag", "products"]);
+    expect(await t({ entityType: "CATEGORY", entityId: "c1", handle: "bags" })).toEqual(["category:bags", "categories", "products"]);
+    expect(await t({ entityType: "PAGE", entityId: "pg", handle: "about", kind: "PAGE" })).toEqual(["page:about"]);
+    expect(await t({ entityType: "PAGE", entityId: "pg", handle: "promo", kind: "SECTION" })).toEqual(["section:promo"]);
+    expect(await t({ entityType: "MENU", entityId: "m1", handle: "main" })).toEqual(["menu:main"]);
+  });
+
   it("maps catalog and content events to cache tags", async () => {
     expect(await tagsFor(event("product.updated", { productId: "p1", handle: "new", previousHandle: "old" }))).toEqual([
       "product:p1",

@@ -434,7 +434,7 @@ export const storeCatalogRouter = new ApiRouter("/v1/store", "Store catalog")
     summary: "Category tree",
     auth: "public",
     response: z.array(storeCategoryNode),
-    handler: () => store.categoryTree(),
+    handler: ({ ctx }) => store.categoryTree(ctx),
   })
   .route({
     method: "get",
@@ -452,7 +452,7 @@ export const storeCatalogRouter = new ApiRouter("/v1/store", "Store catalog")
       breadcrumbs: z.array(z.object({ handle: z.string(), name: z.string() })),
       updatedAt: z.date(),
     }),
-    handler: ({ params }) => store.categoryByHandle(params.handle),
+    handler: ({ params, ctx }) => store.categoryByHandle(params.handle, ctx),
   })
   .route({
     method: "get",
@@ -469,5 +469,5 @@ export const storeCatalogRouter = new ApiRouter("/v1/store", "Store catalog")
       seo: storeSeo,
       updatedAt: z.date(),
     }),
-    handler: ({ params }) => store.collectionByHandle(params.handle),
+    handler: ({ params, ctx }) => store.collectionByHandle(params.handle, ctx),
   });

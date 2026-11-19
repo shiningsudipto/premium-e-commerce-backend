@@ -7,6 +7,17 @@ import { availability } from "../inventory/inventory.service.js";
 import type { ResolvedPrice } from "../pricing/pricing.engine.js";
 import { orderedListIds, pricingContext, resolvePrices } from "../pricing/pricing.service.js";
 import { collectionRules } from "./taxonomy.service.js";
+import {
+  translateCategory,
+  translateCollection,
+  translateOptions,
+  translateProductText,
+  translateVariant,
+  type CategoryTranslation,
+  type CollectionTranslation,
+  type ProductTranslation,
+} from "../translations/translations.engine.js";
+import { translationFor, translationsFor, wantsTranslation } from "../translations/translations.service.js";
 
 const sql = Prisma.sql;
 
@@ -274,7 +285,12 @@ export async function productCards(ids: string[], ctx: RequestContext, actor: Ac
     },
   });
   const variantIds = products.flatMap((p) => p.variants.map((v) => v.id));
-  const [prices, stock] = await Promise.all([resolvePrices(variantIds, pricingContext(ctx, groupId(actor))), availability(variantIds)]);
+  const [prices, stock, translations] = await Promise.all([
+    resolvePrices(variantIds, pricingContext(ctx, groupId(actor))),
+    availability(variantIds),
+    // Bangla (or another market language): titles and option values in that language
+    wantsTranslation(ctx) ? translationsFor<ProductTranslation>("PRODUCT", ids, ctx.locale) : undefined,
+  ]);
   const byId = new Map(products.map((p) => [p.id, p]));
 
   return ids.flatMap((id) => {
@@ -288,11 +304,13 @@ export async function productCards(ids: string[], ctx: RequestContext, actor: Ac
     const availableForSale = p.variants.some(
       (v) => stockState({ variantId: v.id, policy: p.oversellPolicy, available: stock.get(v.id) ?? 0 }, 0).availableForSale,
     );
+    const t = translations?.get(p.id);
+    const options = translateOptions(p.options as Array<{ name: string; values: string[] }>, t?.options);
     return [
       {
         id: p.id,
         handle: p.handle,
-        title: p.title,
+        title: t?.title || p.title,
         vendor: p.vendor,
         tags: p.tags,
         images: p.media.map((m) => m.media),
@@ -305,7 +323,7 @@ export async function productCards(ids: string[], ctx: RequestContext, actor: Ac
             }
           : null,
         // swatches for the first option, e.g. colors
-        swatches: ((p.options as Array<{ name: string; values: string[] }>)[0]?.values ?? []).slice(0, 12),
+        swatches: (options[0]?.values ?? []).slice(0, 12),
         availableForSale,
         variantCount: p.variants.length,
       },
@@ -340,7 +358,7 @@ export async function productByHandle(handle: string, ctx: RequestContext, actor
   ]);
   const customFields = p.customFields as Record<string, unknown>;
 
-  return {
+  const product = {
     id: p.id,
     handle: p.handle,
     title: p.title,
@@ -386,6 +404,24 @@ export async function productByHandle(handle: string, ctx: RequestContext, actor
     rating: { average: p.ratingAverage, count: p.ratingCount },
     updatedAt: p.updatedAt,
   };
+  if (!wantsTranslation(ctx)) return product;
+
+  // Bangla (or another market language): the product's text, its options and variants in step, and
+  // the names of its categories
+  const [t, categoryNames] = await Promise.all([
+    translationFor<ProductTranslation>("PRODUCT", p.id, ctx.locale),
+    translationsFor<CategoryTranslation>(
+      "CATEGORY",
+      product.categories.map((c) => c.id),
+      ctx.locale,
+    ),
+  ]);
+  const translated = translateProductText(product, t);
+  return {
+    ...translated,
+    variants: product.variants.map((v) => translateVariant(v, product.options, t?.options)),
+    categories: product.categories.map((c) => translateCategory(c, categoryNames.get(c.id))),
+  };
 }
 
 // Live stock for a PDP (fetched client-side so the PDP itself stays cacheable, spec §5.5).
@@ -402,12 +438,21 @@ export async function productAvailability(handle: string) {
   }));
 }
 
-export async function categoryTree() {
-  const rows = await prisma.category.findMany({
+export async function categoryTree(ctx?: Pick<RequestContext, "locale">) {
+  const found = await prisma.category.findMany({
     where: { archivedAt: null },
     orderBy: [{ position: "asc" }, { name: "asc" }],
     select: { id: true, handle: true, name: true, parentId: true },
   });
+  const names =
+    ctx && wantsTranslation(ctx)
+      ? await translationsFor<CategoryTranslation>(
+          "CATEGORY",
+          found.map((r) => r.id),
+          ctx.locale,
+        )
+      : undefined;
+  const rows = names ? found.map((r) => translateCategory(r, names.get(r.id))) : found;
   type Node = (typeof rows)[number] & { children: Node[] };
   const nodes = new Map<string, Node>(rows.map((r) => [r.id, { ...r, children: [] }]));
   const roots: Node[] = [];
@@ -419,26 +464,34 @@ export async function categoryTree() {
   return roots;
 }
 
-export async function categoryByHandle(handle: string) {
+export async function categoryByHandle(handle: string, ctx?: Pick<RequestContext, "locale">) {
   const c = await prisma.category.findFirst({ where: { handle, archivedAt: null } });
   if (!c) throw notFound("Category");
   // breadcrumbs from the root down (spec §5.2)
-  const breadcrumbs: { handle: string; name: string }[] = [];
+  const breadcrumbs: { id: string; handle: string; name: string }[] = [];
   let parentId = c.parentId;
   for (let i = 0; parentId && i < 20; i++) {
-    const parent: { handle: string; name: string; parentId: string | null } | null = await prisma.category.findUnique({
+    const parent: { id: string; handle: string; name: string; parentId: string | null } | null = await prisma.category.findUnique({
       where: { id: parentId },
-      select: { handle: true, name: true, parentId: true },
+      select: { id: true, handle: true, name: true, parentId: true },
     });
     if (!parent) break;
-    breadcrumbs.unshift({ handle: parent.handle, name: parent.name });
+    breadcrumbs.unshift({ id: parent.id, handle: parent.handle, name: parent.name });
     parentId = parent.parentId;
   }
-  return { id: c.id, handle: c.handle, name: c.name, description: c.description, seo: c.seo, breadcrumbs, updatedAt: c.updatedAt };
+  const category = { id: c.id, handle: c.handle, name: c.name, description: c.description, seo: c.seo, updatedAt: c.updatedAt };
+  if (!ctx || !wantsTranslation(ctx)) return { ...category, breadcrumbs: breadcrumbs.map(({ handle: h, name }) => ({ handle: h, name })) };
+  const names = await translationsFor<CategoryTranslation>("CATEGORY", [c.id, ...breadcrumbs.map((b) => b.id)], ctx.locale);
+  return {
+    ...translateCategory(category, names.get(c.id)),
+    breadcrumbs: breadcrumbs.map((b) => ({ handle: b.handle, name: translateCategory(b, names.get(b.id)).name })),
+  };
 }
 
-export async function collectionByHandle(handle: string) {
+export async function collectionByHandle(handle: string, ctx?: Pick<RequestContext, "locale">) {
   const c = await prisma.collection.findFirst({ where: { handle, archivedAt: null, isPublished: true } });
   if (!c) throw notFound("Collection");
-  return { id: c.id, handle: c.handle, title: c.title, description: c.description, seo: c.seo, updatedAt: c.updatedAt };
+  const collection = { id: c.id, handle: c.handle, title: c.title, description: c.description, seo: c.seo, updatedAt: c.updatedAt };
+  if (!ctx || !wantsTranslation(ctx)) return collection;
+  return translateCollection(collection, await translationFor<CollectionTranslation>("COLLECTION", c.id, ctx.locale));
 }

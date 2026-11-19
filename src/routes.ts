@@ -4,6 +4,7 @@ import { approvalsRouter } from "./modules/approvals/approvals.routes.js";
 import { dashboardRouter } from "./modules/dashboard/dashboard.routes.js";
 import { adminExperimentsRouter, storeExperimentsRouter } from "./modules/experiments/experiments.routes.js";
 import { adminRecommendationsRouter, storeRecommendationsRouter } from "./modules/recommendations/recommendations.routes.js";
+import { opsRouter } from "./modules/ops/ops.routes.js";
 import { reportBuilderRouter } from "./modules/reports/builder.routes.js";
 import { searchAdminRouter } from "./modules/search/search-admin.routes.js";
 import { webhooksRouter } from "./modules/webhooks/webhooks.routes.js";
@@ -40,6 +41,7 @@ import { shippingRouter } from "./modules/shipping/shipping.routes.js";
 import { staffRouter } from "./modules/staff/staff.routes.js";
 import { taxRouter } from "./modules/tax/tax.routes.js";
 import { storeWishlistsRouter } from "./modules/wishlists/wishlists.routes.js";
+import { adminTranslationsRouter } from "./modules/translations/translations.routes.js";
 
 // Every API router, grouped by surface (spec §3.3): /v1/store, /v1/admin, /v1/webhooks.
 export const routers: ApiRouter[] = [
@@ -107,6 +109,8 @@ export const routers: ApiRouter[] = [
   webhooksRouter,
   adminAffiliateProgramRouter,
   reportBuilderRouter,
+  opsRouter,
+  adminTranslationsRouter,
   // inbound provider callbacks
   paymentWebhooksRouter,
   payoutWebhooksRouter,

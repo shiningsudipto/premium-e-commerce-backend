@@ -3,6 +3,8 @@ import { handleParam, idParam } from "../../contracts/common.js";
 import { recordAudit } from "../../core/audit.js";
 import { notFound } from "../../core/errors.js";
 import { ApiRouter } from "../../core/http.js";
+import { translateMenuItems, type MenuTranslation } from "../translations/translations.engine.js";
+import { translationFor, wantsTranslation } from "../translations/translations.service.js";
 import { cursorQuery, pageArgs, pageOf, toPage } from "../../core/pagination.js";
 import { prisma } from "../../lib/prisma.js";
 import * as content from "./content.service.js";
@@ -102,7 +104,14 @@ export const storeContentRouter = new ApiRouter("/v1/store", "Store content")
     auth: "public",
     params: handleParam,
     response: z.object({ handle: z.string(), name: z.string(), items: z.unknown() }),
-    handler: async ({ params }) => (await prisma.menu.findUnique({ where: { handle: params.handle } })) ?? Promise.reject(notFound("Menu")),
+    handler: async ({ params, ctx }) => {
+      const menu = await prisma.menu.findUnique({ where: { handle: params.handle } });
+      if (!menu) throw notFound("Menu");
+      if (!wantsTranslation(ctx)) return menu;
+      // labels in the shopper's language, matched by their English text
+      const t = await translationFor<MenuTranslation>("MENU", menu.id, ctx.locale);
+      return { ...menu, items: translateMenuItems(menu.items, t?.labels) };
+    },
   })
   .route({
     method: "get",

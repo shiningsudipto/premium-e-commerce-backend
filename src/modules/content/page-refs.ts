@@ -3,6 +3,8 @@ import type { RequestContext } from "../../core/request-context.js";
 import { prisma } from "../../lib/prisma.js";
 import { productCards } from "../catalog/catalog-store.service.js";
 import type { Block } from "./blocks.schemas.js";
+import { overlayBlocks, type PageTranslation } from "../translations/translations.engine.js";
+import { translationsFor, wantsTranslation } from "../translations/translations.service.js";
 
 // What a page's blocks point at, resolved for the storefront in the same response: image URLs
 // for media IDs, the blocks of global sections (`section_ref`), and product cards for hand-picked
@@ -43,12 +45,19 @@ export function collectRefs(blocks: unknown, refs: Refs = { mediaIds: new Set(),
 
 // Global sections are published SECTION pages. Their own references are resolved too, but a
 // section can't pull in further sections (no cycles, bounded work).
-async function loadSections(handles: Set<string>) {
+async function loadSections(handles: Set<string>, locale: string | undefined) {
   if (!handles.size) return {};
   const pages = await prisma.page.findMany({
     where: { handle: { in: [...handles] }, kind: "SECTION", status: "ACTIVE", publishedVersionId: { not: null } },
-    select: { handle: true, publishedVersionId: true },
+    select: { id: true, handle: true, publishedVersionId: true },
   });
+  const translated = locale
+    ? await translationsFor<PageTranslation>(
+        "PAGE",
+        pages.map((p) => p.id),
+        locale,
+      )
+    : undefined;
   const versions = await prisma.pageVersion.findMany({
     where: { id: { in: pages.map((p) => p.publishedVersionId!) } },
     select: { id: true, blocks: true },
@@ -56,7 +65,8 @@ async function loadSections(handles: Set<string>) {
   const byVersion = new Map(versions.map((v) => [v.id, v.blocks]));
   const out: Record<string, unknown> = {};
   for (const p of pages) {
-    const blocks = byVersion.get(p.publishedVersionId!);
+    // translated text laid over the English section (links, media and structure stay English)
+    const blocks = overlayBlocks(byVersion.get(p.publishedVersionId!), translated?.get(p.id)?.blocks);
     if (!Array.isArray(blocks)) continue;
     out[p.handle] = (blocks as Block[]).filter((b) => b?.type !== "section_ref");
   }
@@ -65,7 +75,7 @@ async function loadSections(handles: Set<string>) {
 
 export async function resolveRefs(blocks: unknown, ctx: RequestContext, actor: Actor | undefined) {
   const refs = collectRefs(blocks);
-  const sections = await loadSections(refs.sectionHandles);
+  const sections = await loadSections(refs.sectionHandles, wantsTranslation(ctx) ? ctx.locale : undefined);
   for (const sectionBlocks of Object.values(sections)) collectRefs(sectionBlocks, refs);
 
   const [media, live] = await Promise.all([

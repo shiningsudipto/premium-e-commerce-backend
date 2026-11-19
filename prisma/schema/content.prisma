@@ -74,3 +74,32 @@ model NotificationTemplate {
 
   @@unique([key, channel, locale])
 }
+
+// ── Translations (spec §9.6; Bangladesh: English source, Bangla translations) ──
+// One row per translated entity and locale. `fields` holds only the translated text, e.g.
+// { title, description, seo } for a product; anything missing falls back to the source text.
+// Option values and menu labels are maps from the source text to the translation, so they keep
+// working when the structure changes.
+
+enum TranslatableEntity {
+  PRODUCT
+  CATEGORY
+  COLLECTION
+  PAGE
+  MENU
+}
+
+// (platform.prisma has an unrelated, unused key/value Translation table for UI strings)
+model ContentTranslation {
+  id          String             @id @default(cuid())
+  entityType  TranslatableEntity
+  entityId    String
+  locale      String
+  fields      Json               @default("{}")
+  updatedById String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@unique([entityType, entityId, locale])
+  @@index([locale, entityType])
+}
