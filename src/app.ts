@@ -1,7 +1,8 @@
 import cookieParser from "cookie-parser";
 import cors from "cors";
-import express from "express";
+import express, { type RequestHandler } from "express";
 import * as helmetModule from "helmet";
+import type { HelmetOptions } from "helmet";
 import { pinoHttp } from "pino-http";
 import { buildOpenApi } from "./contracts/openapi.js";
 import { env, isProduction } from "./config/env.js";
@@ -16,7 +17,8 @@ import { routers } from "./routes.js";
 
 // helmet ships separate CommonJS and ESM builds. Some compilers (Vercel's TypeScript build) read the
 // CommonJS types, where the middleware is only on `.default`; take it from wherever it is.
-const helmet = ((helmetModule as { default?: unknown }).default ?? helmetModule) as typeof helmetModule.default;
+// The type is spelled out rather than taken from the module, which those compilers also misread.
+const helmet = ((helmetModule as unknown as { default?: unknown }).default ?? helmetModule) as (options?: HelmetOptions) => RequestHandler;
 
 declare module "express-serve-static-core" {
   interface Request {
