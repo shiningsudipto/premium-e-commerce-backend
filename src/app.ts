@@ -10,6 +10,7 @@ import { authenticate } from "./core/authenticate.js";
 import { requireAllowedOrigin } from "./core/csrf.js";
 import { errorHandler, notFoundHandler } from "./core/error-handler.js";
 import { logger } from "./core/logger.js";
+import { connectMongo } from "./mongo/connection.js";
 import { rateLimiters } from "./core/rate-limit.js";
 import { correlationId, resolveMarket } from "./core/request-context.js";
 import { healthRouter } from "./modules/health/health.routes.js";
@@ -80,3 +81,13 @@ export function createApp() {
   app.use(errorHandler);
   return app;
 }
+
+// Serverless entry (Vercel looks for a default-exported Express app in src/app.ts). There,
+// src/server.ts never runs, so connect MongoDB (audit and delivery logs only) in the background
+// here; requests don't wait for it. Locally and on long-running hosts, server.ts starts the app.
+if (process.env.VERCEL) {
+  void connectMongo().catch((err) => logger.error({ err }, "MongoDB connection failed; audit/search logs unavailable"));
+}
+
+const app = createApp();
+export default app;
