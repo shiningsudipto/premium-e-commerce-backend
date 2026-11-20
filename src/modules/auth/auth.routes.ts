@@ -43,7 +43,7 @@ export const storeAuthRouter = new ApiRouter("/v1/store/auth", "Store auth")
       acceptsMarketing: z.boolean().optional(),
     }),
     response: z.object({ customerId: z.string(), session }),
-    handler: ({ body, req }) => auth.registerCustomer(body, client(req)),
+    handler: ({ body, req }) => auth.registerCustomer(body, client(req), req.ctx.locale),
   })
   .route({
     method: "post",
@@ -89,8 +89,8 @@ export const storeAuthRouter = new ApiRouter("/v1/store/auth", "Store auth")
     status: 202,
     body: z.object({ email: z.email() }),
     response: okResponse,
-    handler: async ({ body }) => {
-      await auth.requestPasswordReset(body.email);
+    handler: async ({ body, req }) => {
+      await auth.requestPasswordReset(body.email, { locale: req.ctx.locale, marketId: req.ctx.market?.id });
       return { ok: true as const };
     },
   })

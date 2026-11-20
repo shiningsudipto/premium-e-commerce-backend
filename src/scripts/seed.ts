@@ -7,6 +7,7 @@ import { hashPassword } from "../core/crypto.js";
 import { launchFlags } from "../core/flags.js";
 import { defaultRoles, SYSTEM_ROLE } from "../core/permissions.js";
 import { prisma } from "../lib/prisma.js";
+import { ensureEmailTemplates } from "./email-templates.js";
 import { createProduct, setProductStatus } from "../modules/catalog/product.service.js";
 
 const system: Actor = { type: "system", id: "seed" };
@@ -68,105 +69,8 @@ async function flags() {
   }
 }
 
-const wrap = (body: string) =>
-  `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:auto;color:#111">${body}<p style="color:#666;font-size:12px">{{storeName}}</p></div>`;
-
-const templates: Array<{ key: string; subject: string; html: string; text: string }> = [
-  {
-    key: "account.welcome",
-    subject: "Welcome to {{storeName}}",
-    html: wrap("<h1>Welcome{{#if firstName}}, {{firstName}}{{/if}}!</h1><p>Your account is ready.</p>"),
-    text: "Welcome{{#if firstName}}, {{firstName}}{{/if}}! Your {{storeName}} account is ready.",
-  },
-  {
-    key: "account.password_reset",
-    subject: "Reset your {{storeName}} password",
-    html: wrap(
-      '<p>Hi {{firstName}},</p><p><a href="{{resetUrl}}">Choose a new password</a>. The link expires in an hour.</p><p>If you didn\'t ask for this, ignore this email.</p>',
-    ),
-    text: "Choose a new password: {{resetUrl}}\nThe link expires in an hour. If you didn't ask for this, ignore this email.",
-  },
-  {
-    key: "order.confirmation",
-    subject: "Order {{orderNumber}} confirmed",
-    html: wrap(
-      "<h1>Thanks for your order</h1><p>Order <strong>{{orderNumber}}</strong></p><table>{{#each lines}}<tr><td>{{quantity}} × {{title}} {{variantTitle}}</td><td>{{money totalMinor ../currency}}</td></tr>{{/each}}</table><p>Shipping: {{money shippingMinor currency}}<br>Total: <strong>{{money totalMinor currency}}</strong></p>{{#if paymentInstructions}}<p>{{paymentInstructions}}</p>{{/if}}",
-    ),
-    text: "Thanks for your order {{orderNumber}}.\n{{#each lines}}{{quantity}} x {{title}} {{variantTitle}}\n{{/each}}Total: {{money totalMinor currency}}\n{{paymentInstructions}}",
-  },
-  {
-    key: "order.shipped",
-    subject: "Order {{orderNumber}} is on its way",
-    html: wrap(
-      '<p>Your order {{orderNumber}} has shipped{{#if carrier}} with {{carrier}}{{/if}}.</p>{{#if trackingUrl}}<p><a href="{{trackingUrl}}">Track {{trackingNumber}}</a></p>{{/if}}',
-    ),
-    text: "Your order {{orderNumber}} has shipped{{#if carrier}} with {{carrier}}{{/if}}. {{#if trackingUrl}}Track: {{trackingUrl}}{{/if}}",
-  },
-  {
-    key: "order.delivered",
-    subject: "Order {{orderNumber}} was delivered",
-    html: wrap("<p>Your order {{orderNumber}} was delivered. Enjoy!</p>"),
-    text: "Your order {{orderNumber}} was delivered. Enjoy!",
-  },
-  {
-    key: "order.cancelled",
-    subject: "Order {{orderNumber}} was cancelled",
-    html: wrap("<p>Your order {{orderNumber}} was cancelled.{{#if reason}} Reason: {{reason}}{{/if}}</p>"),
-    text: "Your order {{orderNumber}} was cancelled.{{#if reason}} Reason: {{reason}}{{/if}}",
-  },
-  {
-    key: "payment.failed",
-    subject: "Payment for order {{orderNumber}} didn't go through",
-    html: wrap("<p>We couldn't take payment for order {{orderNumber}}. Please try again from your account.</p>"),
-    text: "We couldn't take payment for order {{orderNumber}}. Please try again from your account.",
-  },
-  {
-    key: "payment.refunded",
-    subject: "Refund for order {{orderNumber}}",
-    html: wrap("<p>We've refunded {{money amountMinor currency}} for order {{orderNumber}}.</p>"),
-    text: "We've refunded {{money amountMinor currency}} for order {{orderNumber}}.",
-  },
-  // Phase 2
-  {
-    key: "cart.abandoned",
-    subject: "You left something in your cart",
-    html: wrap('<p>You have {{itemCount}} item(s) waiting.</p><p><a href="{{recoverUrl}}">Return to your cart</a></p>'),
-    text: "You have {{itemCount}} item(s) waiting: {{recoverUrl}}",
-  },
-  {
-    key: "checkout.abandoned",
-    subject: "Finish your order",
-    html: wrap('<p>You were almost done. <a href="{{recoverUrl}}">Pick up where you left off</a>.</p>'),
-    text: "You were almost done. Pick up where you left off: {{recoverUrl}}",
-  },
-  {
-    key: "affiliate.approved",
-    subject: "Welcome to the {{storeName}} affiliate program",
-    html: wrap('<p>Hi {{firstName}}, your application was approved. <a href="{{dashboardUrl}}">Open your affiliate dashboard</a> to get your links.</p>'),
-    text: "Hi {{firstName}}, your application was approved. Your dashboard: {{dashboardUrl}}",
-  },
-  {
-    key: "affiliate.rejected",
-    subject: "Your affiliate application",
-    html: wrap("<p>Hi {{firstName}}, we can't accept your application right now.{{#if reason}} {{reason}}{{/if}}</p>"),
-    text: "Hi {{firstName}}, we can't accept your application right now.{{#if reason}} {{reason}}{{/if}}",
-  },
-  {
-    key: "review.request",
-    subject: "How did we do?",
-    html: wrap('<p>Tell other shoppers what you think:</p><ul>{{#each products}}<li><a href="{{reviewUrl}}">{{title}}</a></li>{{/each}}</ul>'),
-    text: "Tell other shoppers what you think:\n{{#each products}}{{title}}: {{reviewUrl}}\n{{/each}}",
-  },
-];
-
 async function notificationTemplates() {
-  for (const t of templates) {
-    await prisma.notificationTemplate.upsert({
-      where: { key_channel_locale: { key: t.key, channel: "EMAIL", locale: "en" } },
-      create: { key: t.key, channel: "EMAIL", locale: "en", subject: t.subject, bodyHtml: t.html, bodyText: t.text },
-      update: {},
-    });
-  }
+  await ensureEmailTemplates();
 }
 
 async function shippingAndTax() {

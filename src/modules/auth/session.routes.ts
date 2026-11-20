@@ -170,7 +170,7 @@ export const storeSessionRouter = new ApiRouter("/v1/store/session", "Store sess
     }),
     response: customerSignedIn,
     handler: async ({ body, req, res }) => {
-      const result = await auth.registerCustomer(body, client(req));
+      const result = await auth.registerCustomer(body, client(req), req.ctx.locale);
       setSessionCookies(res, "store", result.session);
       return { status: "authenticated" as const, customerId: result.customerId, accessTokenExpiresAt: result.session.accessTokenExpiresAt };
     },

@@ -42,7 +42,10 @@ const envSchema = z.object({
   REVALIDATE_SECRET: z.string().optional(),
   STOREFRONT_URL: z.string().url().default("http://localhost:3000"),
 
-  // email
+  // email: Brevo's HTTP API when BREVO_API_KEY is set, else SMTP_URL, else the log only
+  BREVO_API_KEY: z.string().optional(),
+  // "true" makes Brevo validate each email without delivering it (tests, staging dry runs)
+  BREVO_SANDBOX: z.enum(["true", "false"]).default("false"),
   SMTP_URL: z.string().optional(),
   EMAIL_FROM: z.string().default("Premium EC <no-reply@example.com>"),
 

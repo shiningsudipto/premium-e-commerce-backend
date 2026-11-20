@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EmailSendError } from "../../adapters/notification.js";
 import { idParam } from "../../contracts/common.js";
 import { recordAudit } from "../../core/audit.js";
 import { DomainError, notFound } from "../../core/errors.js";
@@ -119,5 +120,13 @@ export const notificationsRouter = new ApiRouter("/v1/admin/notification-templat
     status: 200,
     body: z.object({ key: z.string(), locale: z.string().default("en"), to: z.email() }),
     response: z.object({ sent: z.literal(true) }).or(z.object({ skipped: z.string() })),
-    handler: ({ body }) => sendTemplatedEmail({ templateKey: body.key, to: body.to, locale: body.locale, data: sampleData[body.key] ?? {} }),
+    handler: async ({ body }) => {
+      try {
+        return await sendTemplatedEmail({ templateKey: body.key, to: body.to, locale: body.locale, data: sampleData[body.key] ?? {} });
+      } catch (err) {
+        // show staff why the provider refused (unverified sender, bad key…) instead of a bare 500
+        if (err instanceof EmailSendError) throw new DomainError("BAD_REQUEST", `The email wasn't sent. ${err.message}`);
+        throw err;
+      }
+    },
   });

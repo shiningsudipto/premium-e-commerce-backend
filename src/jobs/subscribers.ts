@@ -10,7 +10,7 @@ import { prisma } from "../lib/prisma.js";
 import { mongoReady } from "../mongo/connection.js";
 import { AuditLogModel } from "../mongo/models.js";
 import { createEarningsForOrder, reverseForOrder, startHoldForOrder } from "../modules/affiliates/affiliates.service.js";
-import { sendTemplatedEmail } from "../modules/notifications/notifications.service.js";
+import { customerLocale, sendTemplatedEmail, storefrontUrl } from "../modules/notifications/notifications.service.js";
 import { fanOut, PUBLIC_EVENTS } from "../modules/webhooks/webhooks.service.js";
 import { runForEvent, TRIGGERS } from "../modules/workflows/workflows.service.js";
 import { formatOrderNumber } from "../modules/orders/orders.service.js";
@@ -191,7 +191,7 @@ async function orderEmailData(orderId: string) {
       total: formatMoney(order.totalMinor, order.currency, order.locale ?? "en"),
       shippingAddress: order.shippingAddress,
       lines: order.lines.map((l) => ({ title: l.titleSnapshot, variantTitle: l.variantTitle, quantity: l.quantity, totalMinor: l.totalMinor })),
-      orderUrl: `${env.STOREFRONT_URL}/account/orders/${order.id}`,
+      orderUrl: await storefrontUrl(`/account/orders/${order.id}`, { locale: order.locale, marketId: order.marketId }),
     },
   };
 }
@@ -210,8 +210,18 @@ const customerEmails: Subscriber = {
   events: ["customer.created", ...Object.keys(orderTemplates)],
   async handle(event) {
     if (event.type === "customer.created") {
-      const c = await prisma.customer.findUnique({ where: { id: data<{ customerId: string }>(event).customerId } });
-      if (c?.email) await sendTemplatedEmail({ templateKey: "account.welcome", to: c.email, locale: null, data: { firstName: c.firstName } });
+      // the language the shopper registered in (older events don't carry one)
+      const d = data<{ customerId: string; locale?: string | null }>(event);
+      const c = await prisma.customer.findUnique({ where: { id: d.customerId } });
+      if (c?.email) {
+        const locale = d.locale ?? null;
+        await sendTemplatedEmail({
+          templateKey: "account.welcome",
+          to: c.email,
+          locale,
+          data: { firstName: c.firstName, shopUrl: await storefrontUrl("", { locale }), accountUrl: await storefrontUrl("/account", { locale }) },
+        });
+      }
       return;
     }
     const d = data<{ orderId: string; fulfillmentId?: string; amountMinor?: number; reason?: string }>(event);
@@ -284,7 +294,10 @@ const lifecycleEmails: Subscriber = {
         templateKey: event.type,
         to: d.email,
         locale: cart.locale,
-        data: { recoverUrl: `${env.STOREFRONT_URL}/cart/recover?token=${token}`, itemCount: cart.lines.reduce((s, l) => s + l.quantity, 0) },
+        data: {
+          recoverUrl: await storefrontUrl(`/cart/recover?token=${encodeURIComponent(token)}`, { locale: cart.locale, marketId: cart.marketId }),
+          itemCount: cart.lines.reduce((s, l) => s + l.quantity, 0),
+        },
       });
       return;
     }
@@ -292,11 +305,12 @@ const lifecycleEmails: Subscriber = {
       const d = data<{ customerId: string; reason?: string }>(event);
       const c = await prisma.customer.findUnique({ where: { id: d.customerId }, select: { email: true, firstName: true } });
       if (c?.email) {
+        const locale = await customerLocale(d.customerId);
         await sendTemplatedEmail({
           templateKey: event.type,
           to: c.email,
-          locale: null,
-          data: { firstName: c.firstName, reason: d.reason, dashboardUrl: `${env.STOREFRONT_URL}/affiliate` },
+          locale,
+          data: { firstName: c.firstName, reason: d.reason, dashboardUrl: await storefrontUrl("/affiliate", { locale }) },
         });
       }
       return;
@@ -321,7 +335,14 @@ export async function sendReviewRequest(orderId: string) {
     templateKey: "review.request",
     to: order.email,
     locale: order.locale,
-    data: { products: products.map((p) => ({ title: p.title, reviewUrl: `${env.STOREFRONT_URL}/products/${p.handle}#reviews` })) },
+    data: {
+      products: await Promise.all(
+        products.map(async (p) => ({
+          title: p.title,
+          reviewUrl: await storefrontUrl(`/products/${p.handle}#reviews`, { locale: order.locale, marketId: order.marketId }),
+        })),
+      ),
+    },
   });
 }
 

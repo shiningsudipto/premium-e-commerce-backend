@@ -12,6 +12,7 @@ import { writeEvent } from "../../core/outbox.js";
 import { SYSTEM_ROLE } from "../../core/permissions.js";
 import type { TokenAudience } from "../../generated/prisma/enums.js";
 import { prisma } from "../../lib/prisma.js";
+import { storefrontUrl } from "../notifications/notifications.service.js";
 
 export type Session = {
   accessToken: string;
@@ -111,6 +112,8 @@ export async function issueGuestToken() {
 export async function registerCustomer(
   input: { email: string; password: string; firstName?: string; lastName?: string; acceptsMarketing?: boolean },
   client: ClientInfo,
+  // the storefront language at sign-up, so the welcome email is in it
+  locale?: string,
 ) {
   const email = input.email.toLowerCase();
   const passwordHash = await hashPassword(input.password);
@@ -139,7 +142,7 @@ export async function registerCustomer(
       create: { customerId: row.id, roleId: customerRole.id },
       update: {},
     });
-    await writeEvent(tx, "customer.created", { customerId: row.id, email }, { type: "customer", id: row.id });
+    await writeEvent(tx, "customer.created", { customerId: row.id, email, locale: locale ?? null }, { type: "customer", id: row.id });
     return row;
   });
 
@@ -182,7 +185,7 @@ export async function refreshCustomer(raw: string, client: ClientInfo): Promise<
   return session;
 }
 
-export async function requestPasswordReset(email: string) {
+export async function requestPasswordReset(email: string, where: { locale?: string; marketId?: string } = {}) {
   const customer = await prisma.customer.findUnique({ where: { email: email.toLowerCase() } });
   // same response whether or not the account exists
   if (!customer || customer.archivedAt) return;
@@ -194,8 +197,11 @@ export async function requestPasswordReset(email: string) {
   await enqueue(queueNames.sendEmail, {
     templateKey: "account.password_reset",
     to: customer.email,
-    locale: null,
-    data: { resetUrl: `${env.STOREFRONT_URL}/account/reset-password?token=${raw}`, firstName: customer.firstName },
+    locale: where.locale ?? null,
+    data: {
+      resetUrl: await storefrontUrl(`/account/reset-password?token=${raw}`, { locale: where.locale, marketId: where.marketId }),
+      firstName: customer.firstName,
+    },
   });
 }
 

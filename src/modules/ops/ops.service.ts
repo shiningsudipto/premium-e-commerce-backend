@@ -374,29 +374,38 @@ function smtpHost(url: string) {
 }
 
 async function emailCheck(live: boolean): Promise<HealthCheck> {
+  const kind = notificationSender.kind;
   const smtp = env.SMTP_URL;
-  const host = smtp ? smtpHost(smtp) : null;
-  const exampleSender = /@example\.com>?$/i.test(env.EMAIL_FROM);
-  const result = live && smtp ? await runAdapterCheck(() => notificationSender.healthCheck()) : null;
+  const host = kind === "smtp" && smtp ? smtpHost(smtp) : null;
+  const exampleSender = /@example.com>?$/i.test(env.EMAIL_FROM);
+  const sandbox = kind === "brevo" && env.BREVO_SANDBOX === "true";
+  const result = live && kind !== "log" ? await runAdapterCheck(() => notificationSender.healthCheck()) : null;
   let status: HealthStatus = "up";
-  let summary = "Emails are sent through SMTP.";
+  let summary = kind === "brevo" ? "Emails are sent through Brevo." : "Emails are sent through SMTP.";
   let action: string | null = null;
-  if (!smtp) {
+  if (kind === "log") {
     status = isProduction ? "down" : "degraded";
     summary = "Emails are only written to the log, not sent.";
-    action = "Set SMTP_URL (and EMAIL_FROM) on the worker to send emails.";
-  } else if (!host) {
+    action = "Set BREVO_API_KEY (or SMTP_URL) and EMAIL_FROM on the API and the worker to send emails.";
+  } else if (kind === "smtp" && !host) {
     status = "down";
     summary = "SMTP_URL isn't a valid URL.";
     action = "Fix SMTP_URL, e.g. smtps://user:password@smtp.example.net:465.";
   } else if (result && !result.ok) {
     status = "down";
-    summary = "The mail server refused the connection.";
-    action = "Check the SMTP credentials and that the mail server accepts connections from this server.";
+    summary = kind === "brevo" ? "Brevo refused the API key." : "The mail server refused the connection.";
+    action =
+      kind === "brevo"
+        ? "Create a new API key in Brevo (SMTP & API → API keys) and set BREVO_API_KEY."
+        : "Check the SMTP credentials and that the mail server accepts connections from this server.";
+  } else if (sandbox) {
+    status = "degraded";
+    summary = "Brevo sandbox mode: emails are validated but not delivered.";
+    action = "Set BREVO_SANDBOX=false to deliver emails.";
   } else if (exampleSender) {
     status = "degraded";
     summary = "Emails are sent from the example sender address.";
-    action = "Set EMAIL_FROM to your store's address.";
+    action = kind === "brevo" ? "Set EMAIL_FROM to a sender verified in Brevo (Senders, Domains & Dedicated IPs)." : "Set EMAIL_FROM to your store's address.";
   }
   return check({
     key: "email",
@@ -404,11 +413,11 @@ async function emailCheck(live: boolean): Promise<HealthCheck> {
     status,
     summary,
     action,
-    adapter: smtp ? "smtp" : "log",
+    adapter: kind,
     details: [
-      { label: "Server", value: host ?? "None" },
+      { label: "Provider", value: kind === "brevo" ? "Brevo API" : kind === "smtp" ? (host ?? "SMTP") : "None (log only)" },
       { label: "Sender", value: env.EMAIL_FROM },
-      { label: "Live check", value: result ? (result.ok ? "Connected" : `Failed: ${result.message ?? "no answer"}`) : "Not run" },
+      { label: "Live check", value: result ? (result.ok ? (result.message ?? "Connected") : `Failed: ${result.message ?? "no answer"}`) : "Not run" },
     ],
   });
 }

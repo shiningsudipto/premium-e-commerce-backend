@@ -417,12 +417,15 @@ export async function recoverCart(actor: Actor, cartId: string) {
     const cart = await tx.cart.findUnique({ where: { id: cartId }, include: { lines: true } });
     if (!cart || cart.status !== "ACTIVE") throw notFound("Cart");
     if (cart.customerId && !(actor.type === "customer" && actor.id === cart.customerId)) throw new DomainError("FORBIDDEN", "Sign in to restore this cart");
-    if (!cart.customerId) {
-      await tx.cart.update({
-        where: { id: cartId },
-        data: actor.type === "customer" ? { customerId: actor.id, guestId: null } : { guestId: actor.id },
-      });
-    }
+    // claim it if nobody has, and touch it either way: the shopper's open bag is their most
+    // recently updated active cart, so the recovered one becomes the bag they see
+    await tx.cart.update({
+      where: { id: cartId },
+      data: {
+        version: { increment: 1 },
+        ...(cart.customerId ? {} : actor.type === "customer" ? { customerId: actor.id, guestId: null } : { guestId: actor.id }),
+      },
+    });
     return viewCart(cartId, actor, tx);
   });
 }

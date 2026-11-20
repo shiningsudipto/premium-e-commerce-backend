@@ -20,7 +20,8 @@
     "db:seed": "prisma db seed",
     "prisma:generate": "prisma generate",
     "prisma:studio": "prisma studio",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "email:templates": "tsx src/scripts/sync-email-templates.ts"
   },
   "author": "",
   "license": "ISC",
