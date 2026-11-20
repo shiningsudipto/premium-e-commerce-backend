@@ -5,7 +5,8 @@ import { DomainError } from "./errors.js";
 // Audiences share the token format but never a secret: customer and guest tokens use
 // CUSTOMER_JWT_SECRET, admin and MFA-challenge tokens use ADMIN_JWT_SECRET (spec §3.4).
 // "cart-recovery": abandoned-cart email links; "preview": shareable page/theme previews (signed by staff)
-export type TokenAudience = "store" | "guest" | "admin" | "admin-mfa" | "cart-recovery" | "preview";
+// "newsletter-confirm" / "newsletter-unsubscribe": links in newsletter emails
+export type TokenAudience = "store" | "guest" | "admin" | "admin-mfa" | "cart-recovery" | "preview" | "newsletter-confirm" | "newsletter-unsubscribe";
 
 const customerKey = new TextEncoder().encode(env.CUSTOMER_JWT_SECRET);
 const adminKey = new TextEncoder().encode(env.ADMIN_JWT_SECRET);

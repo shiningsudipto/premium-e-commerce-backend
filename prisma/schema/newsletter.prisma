@@ -1,0 +1,28 @@
+// Newsletter sign-ups from the storefront (double opt-in): PENDING until the confirmation link
+// is clicked, SUBSCRIBED after, UNSUBSCRIBED from the link in any newsletter or by staff.
+enum NewsletterStatus {
+  PENDING
+  SUBSCRIBED
+  UNSUBSCRIBED
+}
+
+model NewsletterSubscriber {
+  id             String           @id @default(cuid())
+  // lower-cased
+  email          String           @unique
+  status         NewsletterStatus @default(PENDING)
+  // the shopper's language when they signed up (emails go out in it)
+  locale         String?
+  // storefront path of the page they signed up on
+  source         String?
+  // the consent wording they agreed to, kept as proof
+  consentText    String?
+  customerId     String?
+  confirmSentAt  DateTime?
+  confirmedAt    DateTime?
+  unsubscribedAt DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([status, createdAt])
+}

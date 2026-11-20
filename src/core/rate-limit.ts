@@ -61,6 +61,8 @@ export const rateLimiters = {
   checkout: limiter("checkout", 60_000, 20),
   search: limiter("search", 60_000, 120),
   promotions: limiter("promotions", 60_000, 30),
+  // newsletter sign-ups per IP: each one can send a confirmation email
+  newsletter: limiter("newsletter", 15 * 60_000, 10),
   payouts: limiter("payouts", 60 * 60_000, 10),
   // every request made with an API key (public API, spec §11.4)
   publicApi: limiter("public-api", 60_000, 600),

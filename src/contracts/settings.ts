@@ -132,6 +132,14 @@ export const settingsRegistry = defineSettings({
     permission: "settings.write",
     description: "Send abandoned-cart and abandoned-checkout emails (only to shoppers who accepted marketing).",
   },
+  "newsletter.double_opt_in": {
+    schema: z.boolean(),
+    // off: sign-ups are subscribed at once, no confirmation email
+    default: false,
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Ask new newsletter subscribers to confirm by email before they are added.",
+  },
   "analytics.product_activity_enabled": {
     schema: z.boolean(),
     default: false,

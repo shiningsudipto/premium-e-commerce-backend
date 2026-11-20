@@ -8,6 +8,7 @@ import { opsRouter } from "./modules/ops/ops.routes.js";
 import { reportBuilderRouter } from "./modules/reports/builder.routes.js";
 import { searchAdminRouter } from "./modules/search/search-admin.routes.js";
 import { webhooksRouter } from "./modules/webhooks/webhooks.routes.js";
+import { adminNewsletterRouter, storeNewsletterRouter } from "./modules/newsletter/newsletter.routes.js";
 import { workflowsRouter } from "./modules/workflows/workflows.routes.js";
 import { adminAffiliatesRouter, adminAttributionRouter, affiliateDashboardRouter, storeAffiliateRouter } from "./modules/affiliates/affiliates.routes.js";
 import { adminPagesRouter, storePagesRouter } from "./modules/content/pages.routes.js";
@@ -46,6 +47,8 @@ import { adminTranslationsRouter } from "./modules/translations/translations.rou
 // Every API router, grouped by surface (spec §3.3): /v1/store, /v1/admin, /v1/webhooks.
 export const routers: ApiRouter[] = [
   // storefront
+  storeNewsletterRouter,
+  adminNewsletterRouter,
   storeAuthRouter,
   storeSessionRouter,
   storeConfigRouter,

@@ -188,7 +188,33 @@ const bangla: Array<Omit<EmailTemplate, "locale">> = [
   },
 ];
 
-export const emailTemplates: EmailTemplate[] = [...english.map((t) => ({ ...t, locale: "en" })), ...bangla.map((t) => ({ ...t, locale: "bn" }))];
+// Newsletter double opt-in: sent when someone signs up on the storefront.
+const newsletterConfirm = [
+  {
+    key: "newsletter.confirm",
+    locale: "en",
+    subject: "Please confirm your subscription to {{storeName}}",
+    html: wrap(
+      '<p>Thanks for signing up for the {{storeName}} newsletter.</p><p><a href="{{confirmUrl}}">Confirm my subscription</a></p><p style="color:#666;font-size:13px">If you did not sign up, ignore this email and you will not hear from us. <a href="{{unsubscribeUrl}}">Never email me</a>.</p>',
+    ),
+    text: "Thanks for signing up for the {{storeName}} newsletter. Confirm your subscription: {{confirmUrl}}\nIf you did not sign up, ignore this email.",
+  },
+  {
+    key: "newsletter.confirm",
+    locale: "bn",
+    subject: "{{storeName}} নিউজলেটারে সাবস্ক্রিপশন নিশ্চিত করুন",
+    html: wrap(
+      '<p>{{storeName}} নিউজলেটারে সাইন আপ করার জন্য ধন্যবাদ।</p><p><a href="{{confirmUrl}}">আমার সাবস্ক্রিপশন নিশ্চিত করুন</a></p><p style="color:#666;font-size:13px">আপনি সাইন আপ না করে থাকলে এই ইমেইলটি উপেক্ষা করুন, আমরা আর যোগাযোগ করব না। <a href="{{unsubscribeUrl}}">আমাকে কখনো ইমেইল করবেন না</a>।</p>',
+    ),
+    text: "{{storeName}} নিউজলেটারে সাইন আপ করার জন্য ধন্যবাদ। সাবস্ক্রিপশন নিশ্চিত করুন: {{confirmUrl}}\nআপনি সাইন আপ না করে থাকলে এই ইমেইলটি উপেক্ষা করুন।",
+  },
+];
+
+export const emailTemplates: EmailTemplate[] = [
+  ...newsletterConfirm,
+  ...english.map((t) => ({ ...t, locale: "en" })),
+  ...bangla.map((t) => ({ ...t, locale: "bn" })),
+];
 
 // Creates the templates that don't exist yet; existing ones (edited in admin) are left alone.
 export async function ensureEmailTemplates(): Promise<{ created: string[] }> {
