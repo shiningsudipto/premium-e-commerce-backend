@@ -1,4 +1,5 @@
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from "express";
+import multer from "multer";
 import { z, type ZodType } from "zod";
 import { isProduction } from "../config/env.js";
 import type { Actor } from "./actor.js";
@@ -48,6 +49,8 @@ export type RouteDef<B extends ZodType | undefined = undefined, Q extends ZodTyp
   params?: P;
   response?: ZodType;
   status?: number;
+  // multipart upload: one file in `field` (req.file, kept in memory), other form fields in body
+  upload?: { field: string; maxBytes: number };
   handler: (c: HandlerContext<Infer<B>, Infer<Q>, Infer<P>>) => unknown | Promise<unknown>;
 };
 
@@ -104,6 +107,7 @@ export class ApiRouter {
 
     const middleware: RequestHandler[] = [];
     if (def.rateLimit) middleware.push(rateLimiters[def.rateLimit]);
+    if (def.upload) middleware.push(uploadMiddleware(def));
 
     const handler = async (req: Request, res: Response, _next: NextFunction) => {
       const actor = req.actor;
@@ -134,6 +138,27 @@ export class ApiRouter {
     this.router[def.method](def.path, ...middleware, handler);
     return this;
   }
+}
+
+// Reads a multipart upload, but only for callers allowed to use the route, so nobody can make
+// the API buffer files without signing in first.
+function uploadMiddleware(def: RouteDef<any, any, any>): RequestHandler {
+  const { field, maxBytes } = def.upload!;
+  const single = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxBytes, files: 1, fields: 20 } }).single(field);
+  return (req, res, next) => {
+    try {
+      checkAuth(def, req.actor);
+    } catch (err) {
+      return next(err);
+    }
+    single(req, res, (err?: unknown) => {
+      if (err instanceof multer.MulterError) {
+        const message = err.code === "LIMIT_FILE_SIZE" ? `The file is larger than ${Math.round(maxBytes / 1024 / 1024)} MB` : `Upload refused: ${err.message}`;
+        return next(new DomainError("VALIDATION_FAILED", message, { code: err.code }));
+      }
+      next(err);
+    });
+  };
 }
 
 // Response schemas double as an allowlist: undeclared fields are stripped, so internal

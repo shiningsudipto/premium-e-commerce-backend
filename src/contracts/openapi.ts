@@ -95,7 +95,30 @@ export function buildOpenApi() {
         { name: "x-market", in: "header", required: false, schema: { type: "string" } },
         { name: "x-locale", in: "header", required: false, schema: { type: "string" } },
       ],
-      ...(def.body ? { requestBody: { required: true, content: { "application/json": { schema: toSchema(def.body, "input") } } } } : {}),
+      ...(def.upload
+        ? {
+            requestBody: {
+              required: true,
+              content: {
+                "multipart/form-data": {
+                  schema: (() => {
+                    const fields = (def.body ? toSchema(def.body, "input") : { type: "object", properties: {} }) as {
+                      properties?: Record<string, unknown>;
+                      required?: string[];
+                    };
+                    return {
+                      type: "object",
+                      properties: { ...(fields.properties ?? {}), [def.upload.field]: { type: "string", format: "binary" } },
+                      required: [...(fields.required ?? []), def.upload.field],
+                    };
+                  })(),
+                },
+              },
+            },
+          }
+        : def.body
+          ? { requestBody: { required: true, content: { "application/json": { schema: toSchema(def.body, "input") } } } }
+          : {}),
       responses: {
         [status]: def.response ? { description: "OK", content: { "application/json": { schema: toSchema(def.response, "output") } } } : { description: "OK" },
         default: { description: "Error", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },

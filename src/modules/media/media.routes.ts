@@ -25,8 +25,59 @@ const media = z.object({
   createdAt: z.date(),
 });
 
-// Upload flow (spec §3.9): signed URL → client uploads straight to storage → API records the row.
+const safeFilename = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9.]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "file";
+const newKey = (filename: string) => `media/${new Date().toISOString().slice(0, 7)}/${randomUUID()}-${safeFilename(filename)}`;
+
+// Two upload flows (spec §3.9):
+// - POST /upload: the file comes to the API (multipart, field "file"), which stores it with the
+//   configured provider (Cloudinary or S3) and records the row in one step;
+// - signed URL (S3 only): client uploads straight to storage, then the API records the row.
 export const mediaRouter = new ApiRouter("/v1/admin/media", "Media")
+  .route({
+    method: "post",
+    path: "/upload",
+    summary: 'Upload a file (multipart field "file") and add it to the media library',
+    auth: "admin",
+    permission: "media.write",
+    upload: { field: "file", maxBytes: MAX_BYTES },
+    body: z.object({
+      alt: z.string().max(500).optional(),
+      // comma-separated in the form
+      tags: z.string().max(500).optional(),
+    }),
+    response: media,
+    handler: async ({ actor, body, req }) => {
+      const file = req.file;
+      if (!file) throw new DomainError("VALIDATION_FAILED", "Choose a file to upload");
+      if (!ALLOWED_TYPES.test(file.mimetype)) throw new DomainError("VALIDATION_FAILED", "Unsupported file type");
+      const stored = await storage.upload({ key: newKey(file.originalname), contentType: file.mimetype, data: file.buffer });
+      const tags = (body.tags ?? "")
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean);
+      return prisma.$transaction(async (tx) => {
+        const row = await tx.media.create({
+          data: {
+            key: stored.key,
+            url: stored.url,
+            mimeType: file.mimetype,
+            sizeBytes: stored.sizeBytes,
+            width: stored.width,
+            height: stored.height,
+            alt: body.alt,
+            tags,
+            createdById: actor!.id,
+          },
+        });
+        await recordAudit(tx, actor!, { action: "media.created", entityType: "Media", entityId: row.id, after: row });
+        return row;
+      });
+    },
+  })
   .route({
     method: "post",
     path: "/upload-url",
@@ -41,11 +92,7 @@ export const mediaRouter = new ApiRouter("/v1/admin/media", "Media")
     }),
     response: z.object({ key: z.string(), uploadUrl: z.string(), headers: z.record(z.string(), z.string()) }),
     handler: async ({ body }) => {
-      const safeName = body.filename
-        .toLowerCase()
-        .replace(/[^a-z0-9.]+/g, "-")
-        .replace(/^-+|-+$/g, "");
-      const key = `media/${new Date().toISOString().slice(0, 7)}/${randomUUID()}-${safeName}`;
+      const key = newKey(body.filename);
       const { url, headers } = await storage.getUploadUrl({ key, contentType: body.mimeType, sizeBytes: body.sizeBytes });
       return { key, uploadUrl: url, headers };
     },

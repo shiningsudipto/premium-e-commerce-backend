@@ -17,7 +17,7 @@ npm run dev                # API on http://localhost:4000
 npm run dev:worker         # worker: outbox, emails, audit log, schedules
 ```
 
-The seeded Owner must enroll in TOTP MFA at first sign-in (`POST /v1/admin/auth/login` returns `mfa_enrollment_required`). Emails go through Brevo when `BREVO_API_KEY` is set (`EMAIL_FROM` must be a sender verified in Brevo), else through `SMTP_URL`; with neither they are written to the worker log. Mail to reserved test domains (`example.com`, `.test`, …) is always logged, never sent. `npm run email:templates` adds any missing customer email templates (English and Bangla) without overwriting edited ones. Without `S3_BUCKET`, media uploads return `STORAGE_NOT_CONFIGURED`.
+The seeded Owner must enroll in TOTP MFA at first sign-in (`POST /v1/admin/auth/login` returns `mfa_enrollment_required`). Emails go through Brevo when `BREVO_API_KEY` is set (`EMAIL_FROM` must be a sender verified in Brevo), else through `SMTP_URL`; with neither they are written to the worker log. Mail to reserved test domains (`example.com`, `.test`, …) is always logged, never sent. `npm run email:templates` adds any missing customer email templates (English and Bangla) without overwriting edited ones. Media uploads go to Cloudinary when `CLOUDINARY_URL` is set (`POST /v1/admin/media/upload`, multipart field `file`), else to S3 when `S3_BUCKET` is set; with neither they return `STORAGE_NOT_CONFIGURED`.
 
 | Script                                        | What it does                                                      |
 | --------------------------------------------- | ----------------------------------------------------------------- |
@@ -78,7 +78,7 @@ src/routes.ts              every router, by surface
 src/core/                  auth, permissions, route helper, errors, outbox, audit, settings, flags,
                            idempotency, rate limits, queue, cache invalidation
 src/contracts/             shared schemas, settings registry, OpenAPI builder
-src/adapters/              payment (manual), email (Brevo, SMTP or log), storage (S3)
+src/adapters/              payment (manual), email (Brevo, SMTP or log), storage (Cloudinary or S3)
 src/modules/<module>/      *.routes, *.service, *.schemas, *.engine, *.states (ADR 0008)
 src/jobs/                  outbox dispatcher and subscribers (audit → Mongo, revalidation, emails)
 src/mongo/                 Mongo connection and models

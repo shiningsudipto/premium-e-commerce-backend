@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { allPaymentProviders } from "../../adapters/payment.js";
 import { allPayoutProviders } from "../../adapters/payout.js";
 import { notificationSender } from "../../adapters/notification.js";
+import { parseCloudinaryUrl } from "../../adapters/storage.js";
 import { env, isProduction } from "../../config/env.js";
 import { settings } from "../../contracts/settings.js";
 import type { Actor } from "../../core/actor.js";
@@ -435,6 +436,21 @@ function smsCheck(): HealthCheck {
 }
 
 function storageCheck(): HealthCheck {
+  if (env.CLOUDINARY_URL) {
+    const { cloudName } = parseCloudinaryUrl(env.CLOUDINARY_URL);
+    return check({
+      key: "storage",
+      name: "File storage",
+      status: "up",
+      summary: "Media uploads go to Cloudinary.",
+      action: null,
+      adapter: "cloudinary",
+      details: [
+        { label: "Cloud name", value: cloudName },
+        { label: "Folder", value: env.CLOUDINARY_FOLDER },
+      ],
+    });
+  }
   const bucket = env.S3_BUCKET;
   const creds = !!(env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY);
   const partialCreds = !creds && !!(env.S3_ACCESS_KEY_ID || env.S3_SECRET_ACCESS_KEY);
@@ -449,7 +465,7 @@ function storageCheck(): HealthCheck {
         ? "Only one of the storage access key and secret is set."
         : "Media uploads go to S3-compatible storage.",
     action: !bucket
-      ? "Set S3_BUCKET, S3_ENDPOINT and the access keys on the API."
+      ? "Set CLOUDINARY_URL (or S3_BUCKET, S3_ENDPOINT and the access keys) on the API."
       : partialCreds
         ? "Set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY (or neither, to use the server's role)."
         : null,

@@ -49,6 +49,14 @@ const envSchema = z.object({
   SMTP_URL: z.string().optional(),
   EMAIL_FROM: z.string().default("Premium EC <no-reply@example.com>"),
 
+  // media storage: Cloudinary when CLOUDINARY_URL is set (cloudinary://API_KEY:API_SECRET@CLOUD_NAME),
+  // otherwise S3 when S3_BUCKET is set, otherwise uploads are off
+  CLOUDINARY_URL: z
+    .string()
+    .regex(/^cloudinary:\/\/[^:]+:[^@]+@.+$/, "CLOUDINARY_URL looks like cloudinary://API_KEY:API_SECRET@CLOUD_NAME")
+    .optional(),
+  CLOUDINARY_FOLDER: z.string().default("premium-ec"),
+
   // S3-compatible storage
   S3_ENDPOINT: z.string().optional(),
   S3_REGION: z.string().default("auto"),
