@@ -1,7 +1,7 @@
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
-import helmet from "helmet";
+import * as helmetModule from "helmet";
 import { pinoHttp } from "pino-http";
 import { buildOpenApi } from "./contracts/openapi.js";
 import { env, isProduction } from "./config/env.js";
@@ -13,6 +13,10 @@ import { rateLimiters } from "./core/rate-limit.js";
 import { correlationId, resolveMarket } from "./core/request-context.js";
 import { healthRouter } from "./modules/health/health.routes.js";
 import { routers } from "./routes.js";
+
+// helmet ships separate CommonJS and ESM builds. Some compilers (Vercel's TypeScript build) read the
+// CommonJS types, where the middleware is only on `.default`; take it from wherever it is.
+const helmet = ((helmetModule as { default?: unknown }).default ?? helmetModule) as typeof helmetModule.default;
 
 declare module "express-serve-static-core" {
   interface Request {
