@@ -10,6 +10,8 @@ export type OutgoingEmail = {
   html: string;
   text: string;
   fromName?: string;
+  // where customer replies go (the store's support inbox)
+  replyTo?: string;
   // labels for the provider's statistics (Brevo shows them per tag), e.g. the template key
   tags?: string[];
   attachments?: Array<{ filename: string; content: string; contentType?: string }>;
@@ -71,6 +73,7 @@ export class BrevoSender implements NotificationSender {
     const body = {
       sender: { email: sender.email, name: m.fromName ?? sender.name },
       to: [{ email: m.to }],
+      ...(m.replyTo ? { replyTo: { email: m.replyTo } } : {}),
       subject: m.subject,
       htmlContent: m.html,
       textContent: m.text,
@@ -125,6 +128,7 @@ class SmtpSender implements NotificationSender {
     const info = await this.transport.sendMail({
       from: fromHeader(m.fromName),
       to: m.to,
+      ...(m.replyTo ? { replyTo: m.replyTo } : {}),
       subject: m.subject,
       html: m.html,
       text: m.text,

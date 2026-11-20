@@ -75,6 +75,9 @@ const analyticsEventSchema = new Schema(
     visitorId: { type: String, required: true },
     customerId: String,
     productId: String,
+    // add_to_cart: the option chosen and how many
+    variantId: String,
+    quantity: Number,
     path: String,
     // { experimentKey: variantKey } active for this visitor
     experiments: Schema.Types.Mixed,
@@ -88,6 +91,8 @@ const analyticsEventSchema = new Schema(
 );
 analyticsEventSchema.index({ occurredAt: 1 }, { expireAfterSeconds: env.ANALYTICS_RETENTION_DAYS * DAY });
 analyticsEventSchema.index({ type: 1, occurredAt: -1 });
+// Product activity report: per product, per event type, over a date range
+analyticsEventSchema.index({ type: 1, productId: 1, occurredAt: -1 });
 analyticsEventSchema.index({ "experiments.$**": 1 });
 
 export type AnalyticsEvent = InferSchemaType<typeof analyticsEventSchema>;

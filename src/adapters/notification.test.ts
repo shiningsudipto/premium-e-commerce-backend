@@ -37,6 +37,13 @@ describe("BrevoSender", () => {
     expect(body.tags).toEqual(["account.welcome"]);
     expect(body).toMatchObject({ subject: "Hi", htmlContent: "<p>Hi</p>", textContent: "Hi" });
     expect(body.attachment).toEqual([{ name: "report.csv", content: Buffer.from("a,b\n1,2").toString("base64") }]);
+    expect(body.replyTo).toBeUndefined();
+  });
+
+  it("sets Reply-To when given", async () => {
+    const fetch = stubFetch(201, { messageId: "x" });
+    await new BrevoSender("k", { fetch }).sendEmail({ ...email, replyTo: "support@shop.com.bd" });
+    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body)).replyTo).toEqual({ email: "support@shop.com.bd" });
   });
 
   it("asks Brevo not to deliver in sandbox mode", async () => {

@@ -44,10 +44,13 @@ export async function renderTemplate(key: string, locale: string | null, data: R
 export async function sendTemplatedEmail(input: { templateKey: string; to: string; locale: string | null; data: Record<string, unknown> }) {
   const rendered = await renderTemplate(input.templateKey, input.locale, input.data);
   if (!rendered) return { skipped: `no active template ${input.templateKey}` };
+  // replies go to the store's support inbox, unless it's still the placeholder
+  const support = await settings.get("store.support_email");
   const result = await notificationSender.sendEmail({
     to: input.to,
     ...rendered,
     fromName: await settings.get("notifications.from_name"),
+    ...(support && !/@example\.(com|org|net)$/i.test(support) ? { replyTo: support } : {}),
     tags: [input.templateKey],
   });
   return { sent: true, id: result.id };

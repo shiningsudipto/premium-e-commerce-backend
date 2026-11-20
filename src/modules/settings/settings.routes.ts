@@ -125,6 +125,8 @@ export const storeConfigRouter = new ApiRouter("/v1/store", "Store config")
       storeName: z.string(),
       supportEmail: z.string(),
       guestCheckout: z.boolean(),
+      // the storefront reports product views and bag adds only when this is on
+      productActivity: z.boolean(),
       market: z.object({ handle: z.string(), currency: z.string(), locales: z.array(z.string()), defaultLocale: z.string(), taxInclusive: z.boolean() }),
       locale: z.string(),
     }),
@@ -134,6 +136,7 @@ export const storeConfigRouter = new ApiRouter("/v1/store", "Store config")
         storeName: await settings.get("store.name", scope),
         supportEmail: await settings.get("store.support_email", scope),
         guestCheckout: await settings.get("checkout.guest_enabled", scope),
+        productActivity: await settings.get("analytics.product_activity_enabled"),
         market: ctx.market,
         locale: ctx.locale,
       };

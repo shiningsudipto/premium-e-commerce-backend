@@ -5,6 +5,8 @@ import { DomainError } from "../../core/errors.js";
 import { ApiRouter } from "../../core/http.js";
 import { currencyCode } from "../../core/money.js";
 import { hasPermission } from "../../core/permissions.js";
+import { SIGNALS } from "./activity.engine.js";
+import { productActivity, productActivityCustomers } from "./activity.service.js";
 import * as reports from "./reports.service.js";
 
 const range = z
@@ -83,7 +85,119 @@ function respond(res: Response, format: "json" | "csv", name: string, data: unkn
   return undefined;
 }
 
+const activityQuery = z
+  .object({
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+    q: z.string().max(100).optional(),
+    categoryId: z.string().max(60).optional(),
+    collectionId: z.string().max(60).optional(),
+    signal: z.enum(SIGNALS as [string, ...string[]]).optional(),
+    minViews: z.coerce.number().int().min(0).max(100000).default(0),
+    sort: z.enum(["views", "viewers", "adds", "addRate", "unitsSold"]).default("views"),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    format: z.enum(["json", "csv"]).default("json"),
+  })
+  .transform((q) => {
+    const to = q.to ?? new Date();
+    return { ...q, to, from: q.from ?? new Date(to.getTime() - 30 * 86400_000) };
+  });
+
+const activityItem = z.object({
+  productId: z.string(),
+  title: z.string(),
+  handle: z.string(),
+  status: z.string(),
+  imageUrl: z.string().nullable(),
+  views: int,
+  viewers: int,
+  adds: int,
+  adders: int,
+  addedUnits: int,
+  // distinct signed-in shoppers who viewed or added it
+  customers: int,
+  unitsSold: int,
+  available: int.nullable(),
+  addRate: z.number().nullable(),
+  signals: z.array(z.enum(SIGNALS as [string, ...string[]])),
+});
+const activityReport = z.object({
+  // tracking switched on in Settings; MongoDB reachable for the event data
+  enabled: z.boolean(),
+  available: z.boolean(),
+  totals: z.object({ views: int, viewers: int, adds: int, adders: int, unitsSold: int, addRate: z.number().nullable() }),
+  // products matching the filters, before the limit
+  matched: int,
+  items: z.array(activityItem),
+});
+
+const activityCustomers = z.object({
+  available: z.boolean(),
+  items: z.array(
+    z.object({
+      customerId: z.string(),
+      name: z.string().nullable(),
+      email: z.string().nullable(),
+      phone: z.string().nullable(),
+      deleted: z.boolean(),
+      views: int,
+      adds: int,
+      addedUnits: int,
+      lastAt: z.date(),
+    }),
+  ),
+});
+
 export const reportsRouter = new ApiRouter("/v1/admin/reports", "Reports")
+  .route({
+    method: "get",
+    path: "/product-activity/:productId/customers",
+    summary: "Signed-in shoppers who viewed or added a product in the range, with contact details (needs customers.read)",
+    auth: "admin",
+    params: z.object({ productId: z.string().min(1).max(60) }),
+    query: z.object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() }).transform((q) => {
+      const to = q.to ?? new Date();
+      return { to, from: q.from ?? new Date(to.getTime() - 30 * 86400_000) };
+    }),
+    response: activityCustomers,
+    handler: ({ params, query, actor }) => {
+      const perms = actor!.type === "admin" ? actor!.permissions : [];
+      if (!hasPermission(perms, "analytics.read") && !hasPermission(perms, "analytics.catalog.read"))
+        throw new DomainError("FORBIDDEN", "Missing permission analytics.read");
+      // names, emails and phone numbers: customer data permission as well
+      if (!hasPermission(perms, "customers.read")) throw new DomainError("FORBIDDEN", "Missing permission customers.read");
+      return productActivityCustomers(params.productId, query.from, query.to);
+    },
+  })
+  .route({
+    method: "get",
+    path: "/product-activity",
+    summary: "Product views, add-to-bag and units sold per product, with filters and action hints (Catalog Managers too)",
+    auth: "admin",
+    query: activityQuery,
+    response: activityReport,
+    handler: async ({ query, res, actor }) => {
+      const perms = actor!.type === "admin" ? actor!.permissions : [];
+      if (!hasPermission(perms, "analytics.read") && !hasPermission(perms, "analytics.catalog.read"))
+        throw new DomainError("FORBIDDEN", "Missing permission analytics.read");
+      const data = await productActivity({ ...query, signal: query.signal as never });
+      return respond(res, query.format, "product-activity", data, () =>
+        data.items.map((i) => ({
+          product: i.title,
+          handle: i.handle,
+          views: i.views,
+          uniqueViewers: i.viewers,
+          addsToBag: i.adds,
+          uniqueAdders: i.adders,
+          unitsAdded: i.addedUnits,
+          addRatePercent: i.addRate === null ? "" : Math.round(i.addRate * 1000) / 10,
+          unitsSold: i.unitsSold,
+          inStock: i.available ?? "",
+          hints: i.signals.join(" "),
+        })),
+      );
+    },
+  })
   .route({
     method: "get",
     path: "/sales",

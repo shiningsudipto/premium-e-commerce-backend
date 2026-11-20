@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { idParam } from "../../contracts/common.js";
+import { settings } from "../../contracts/settings.js";
 import { ApiRouter } from "../../core/http.js";
+import { logger } from "../../core/logger.js";
 import { enqueue, queueNames } from "../../core/queue.js";
+import { mongoReady } from "../../mongo/connection.js";
+import { AnalyticsEventModel } from "../../mongo/models.js";
 import { variantsSchema } from "./experiments.engine.js";
 import * as experiments from "./experiments.service.js";
 
@@ -21,6 +25,8 @@ const eventInput = z.object({
   type: z.enum(["page_view", "product_view", "add_to_cart", "checkout_started", "experiment_exposure", "search", "click"]),
   path: z.string().max(500).optional(),
   productId: z.string().max(60).optional(),
+  variantId: z.string().max(60).optional(),
+  quantity: z.number().int().min(1).max(999).optional(),
   experiments: z.record(z.string(), z.string()).optional(),
   occurredAt: z.coerce.date().optional(),
 });
@@ -46,17 +52,32 @@ export const storeExperimentsRouter = new ApiRouter("/v1/store", "Store analytic
     response: z.object({ accepted: z.number() }),
     handler: async ({ body, actor, ctx }) => {
       const now = Date.now();
-      await enqueue(queueNames.analyticsEvents, {
-        events: body.events.map((e) => ({
+      // product views and bag adds are recorded only while the store has switched tracking on
+      const productActivity = await settings.get("analytics.product_activity_enabled");
+      const events = body.events
+        .filter((e) => productActivity || (e.type !== "product_view" && e.type !== "add_to_cart"))
+        .map((e) => ({
           ...e,
           visitorId: body.visitorId,
           customerId: actor?.type === "customer" ? actor.id : undefined,
           market: ctx.market?.handle,
           // clients may batch; never trust a timestamp far from now
-          occurredAt: (e.occurredAt && Math.abs(e.occurredAt.getTime() - now) < 3600_000 ? e.occurredAt : new Date(now)).toISOString(),
-        })),
-      });
-      return { accepted: body.events.length };
+          occurredAt: e.occurredAt && Math.abs(e.occurredAt.getTime() - now) < 3600_000 ? e.occurredAt : new Date(now),
+        }));
+      if (!events.length) return { accepted: 0 };
+      // write straight to MongoDB when it's connected (also works where no worker runs, e.g.
+      // serverless hosts); otherwise queue them for the worker to retry
+      const stored =
+        mongoReady() &&
+        (await AnalyticsEventModel.insertMany(events, { ordered: false }).then(
+          () => true,
+          (err) => {
+            logger.warn({ err }, "analytics events not stored directly; queued");
+            return false;
+          },
+        ));
+      if (!stored) await enqueue(queueNames.analyticsEvents, { events: events.map((e) => ({ ...e, occurredAt: e.occurredAt.toISOString() })) });
+      return { accepted: events.length };
     },
   });
 

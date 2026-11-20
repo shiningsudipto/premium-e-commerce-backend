@@ -132,6 +132,13 @@ export const settingsRegistry = defineSettings({
     permission: "settings.write",
     description: "Send abandoned-cart and abandoned-checkout emails (only to shoppers who accepted marketing).",
   },
+  "analytics.product_activity_enabled": {
+    schema: z.boolean(),
+    default: false,
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Record product views and add-to-bag actions from the storefront for the Product activity report.",
+  },
 
   // ── Reviews & Q&A ──
   "reviews.auto_approve": {
