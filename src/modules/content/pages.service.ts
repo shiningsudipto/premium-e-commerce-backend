@@ -8,7 +8,7 @@ import { Prisma, type Page, type PageKind } from "../../generated/prisma/client.
 import { prisma } from "../../lib/prisma.js";
 import type { RequestContext } from "../../core/request-context.js";
 import { validateBlocks, type Block } from "./blocks.schemas.js";
-import { resolveRefs } from "./page-refs.js";
+import { collectRefs, resolveRefs } from "./page-refs.js";
 import { translatePage, type PageTranslation } from "../translations/translations.engine.js";
 import { translationFor, wantsTranslation } from "../translations/translations.service.js";
 import { redirectOnHandleChange } from "./content.service.js";
@@ -226,4 +226,66 @@ export async function publishDuePages() {
     });
   }
   return due.length;
+}
+
+// ── Delete ───────────────────────────────────────────────────────────────────
+
+type MenuNode = { type?: unknown; ref?: unknown; children?: unknown };
+function menuLinksTo(items: unknown, handle: string): boolean {
+  if (!Array.isArray(items)) return false;
+  return items.some((raw) => {
+    const item = raw as MenuNode;
+    return (item.type === "page" && item.ref === handle) || menuLinksTo(item.children, handle);
+  });
+}
+
+// What still points at a page: menus linking to it and, for a global section, pages that
+// include it (draft or published). Deleting while these exist would leave broken links.
+export async function pageUsage(id: string) {
+  const page = await prisma.page.findUnique({ where: { id }, select: { id: true, handle: true, kind: true, publishedVersionId: true } });
+  if (!page) throw notFound("Page");
+  const menus = (await prisma.menu.findMany({ select: { handle: true, name: true, items: true } }))
+    .filter((m) => menuLinksTo(m.items, page.handle))
+    .map(({ handle, name }) => ({ handle, name }));
+  let pages: { id: string; title: string }[] = [];
+  if (page.kind === "SECTION") {
+    const others = await prisma.page.findMany({
+      where: { id: { not: id } },
+      select: { id: true, title: true, blocks: true, publishedVersionId: true },
+    });
+    const published = await prisma.pageVersion.findMany({
+      where: { id: { in: others.map((p) => p.publishedVersionId).filter((v): v is string => !!v) } },
+      select: { pageId: true, blocks: true },
+    });
+    const live = new Map(published.map((v) => [v.pageId, v.blocks]));
+    pages = others
+      .filter((p) => collectRefs(p.blocks).sectionHandles.has(page.handle) || collectRefs(live.get(p.id)).sectionHandles.has(page.handle))
+      .map(({ id: pid, title }) => ({ id: pid, title }));
+  }
+  return { menus, pages };
+}
+
+// Permanently deletes a page or global section with its versions and translations. Refused while
+// a menu links to it or another page includes the section; the error lists them.
+export async function deletePage(actor: Actor, id: string) {
+  const usage = await pageUsage(id);
+  if (usage.menus.length || usage.pages.length) {
+    const where = [...usage.menus.map((m) => `menu “${m.name}”`), ...usage.pages.map((p) => `page “${p.title}”`)].join(", ");
+    throw new DomainError("CONFLICT", `Still used by ${where}. Remove it there first.`, usage);
+  }
+  await prisma.$transaction(async (tx) => {
+    const page = await tx.page.findUnique({ where: { id } });
+    if (!page) throw notFound("Page");
+    await tx.contentTranslation.deleteMany({ where: { entityType: "PAGE", entityId: id } });
+    // versions go with the page (cascade)
+    await tx.page.delete({ where: { id } });
+    await recordAudit(tx, actor, {
+      action: "page.deleted",
+      entityType: "Page",
+      entityId: id,
+      before: { handle: page.handle, title: page.title, kind: page.kind, status: page.status },
+    });
+    // the storefront drops its cached copy and the sitemap entry
+    await writeEvent(tx, "page.deleted", { pageId: id, handle: page.handle, kind: page.kind }, actor);
+  });
 }

@@ -54,7 +54,8 @@ describe("block validation (spec §9.1)", () => {
         props: {},
         children: [
           { type: "spacer", props: {} },
-          { type: "image", props: {} },
+          // an unknown size is invalid (an image block without an image is allowed: it shows a placeholder)
+          { type: "spacer", props: { size: "huge" } },
         ],
       },
     ]);

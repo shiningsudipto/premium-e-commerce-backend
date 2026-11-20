@@ -118,6 +118,51 @@ describe("translated page blocks", () => {
     ]);
   });
 
+  it("translates a text section's elements, including details rows, but keeps links and layout", () => {
+    const en = [
+      {
+        id: "s",
+        type: "content_stack",
+        props: {
+          background: "light",
+          elements: [
+            { kind: "heading", text: "Talk to the *workshop*", size: "lg" },
+            { kind: "details", rows: [{ label: "Phone", value: "+880 1", href: "tel:+8801" }] },
+            { kind: "button", label: "Send us a message", href: "/contact", style: "link" },
+          ],
+        },
+      },
+    ];
+    const bn = [
+      {
+        id: "s",
+        type: "content_stack",
+        props: {
+          background: "none",
+          elements: [
+            { kind: "heading", text: "*ওয়ার্কশপের* সাথে কথা বলুন", size: "xl" },
+            { kind: "details", rows: [{ label: "ফোন", value: "+৮৮০ ১", href: "tel:evil" }] },
+            { kind: "button", label: "বার্তা পাঠান", href: "https://evil.test", style: "primary" },
+          ],
+        },
+      },
+    ];
+    expect(overlayBlocks(en, bn)).toEqual([
+      {
+        id: "s",
+        type: "content_stack",
+        props: {
+          background: "light",
+          elements: [
+            { kind: "heading", text: "*ওয়ার্কশপের* সাথে কথা বলুন", size: "lg" },
+            { kind: "details", rows: [{ label: "ফোন", value: "+৮৮০ ১", href: "tel:+8801" }] },
+            { kind: "button", label: "বার্তা পাঠান", href: "/contact", style: "link" },
+          ],
+        },
+      },
+    ]);
+  });
+
   it("follows the English tree: moved blocks keep their text, new blocks show in English", () => {
     const bangla = [{ id: "h", type: "hero", props: { heading: "হাতে তৈরি" } }];
     const reordered = [{ id: "new", type: "hero", props: { heading: "New arrivals" } }, english[0]!];

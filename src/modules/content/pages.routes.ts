@@ -180,6 +180,28 @@ export const adminPagesRouter = new ApiRouter("/v1/admin", "Page builder")
   })
   .route({
     method: "get",
+    path: "/pages/:id/usage",
+    summary: "Menus and pages that still link to or include this page (deleting is refused while there are any)",
+    auth: "admin",
+    permission: "content.pages.write",
+    params: idParam,
+    response: z.object({
+      menus: z.array(z.object({ handle: z.string(), name: z.string() })),
+      pages: z.array(z.object({ id: z.string(), title: z.string() })),
+    }),
+    handler: ({ params }) => pages.pageUsage(params.id),
+  })
+  .route({
+    method: "delete",
+    path: "/pages/:id",
+    summary: "Delete a page or global section permanently, with its versions and translations",
+    auth: "admin",
+    permission: "content.pages.write",
+    params: idParam,
+    handler: ({ actor, params }) => pages.deletePage(actor!, params.id),
+  })
+  .route({
+    method: "get",
     path: "/pages/:id/versions",
     summary: "Published versions, newest first",
     auth: "admin",

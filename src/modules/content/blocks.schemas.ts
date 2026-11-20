@@ -33,12 +33,90 @@ export const blockRegistry: Record<string, BlockDef> = {
     }),
     defaults: { heading: "Headline", align: "center" },
   },
+  // a text column or section: small label, big heading with an optional italic accent line,
+  // paragraphs and a button (e.g. the left side of a "text + image" layout)
+  heading_text: {
+    label: "Heading & text",
+    group: "content",
+    props: z.object({
+      eyebrow: z.string().max(60).optional().describe("Small label above the heading, with a short line before it, e.g. ABOUT US."),
+      heading: z.string().max(200).describe("The main heading, e.g. Fewer things,"),
+      headingAccent: z.string().max(200).optional().describe("Optional second line of the heading, in italics and the brand colour, e.g. made properly."),
+      body: z.string().max(3000).optional().describe("The text under the heading. Leave a blank line between paragraphs."),
+      ctaLabel: z.string().max(60).optional().describe("Button text, e.g. Shop the collection. Leave empty for no button."),
+      ctaHref: href.optional().describe("Where the button goes: a page on this site (e.g. /collections/bags) or a full web address."),
+      ctaStyle: z.enum(["primary", "secondary", "link"]).default("primary").describe("Filled button, outlined button, or a plain text link with an arrow."),
+      size: z.enum(["large", "medium"]).default("large").describe("Large for a page's opening statement; medium for sections further down."),
+      align: z.enum(["left", "center"]).default("left").describe("Text alignment."),
+    }),
+    defaults: { heading: "Heading", ctaStyle: "primary", size: "large", align: "left" },
+  },
+  // A flexible text section built from a list of elements (eyebrow, heading with *accent* words,
+  // text, quote, label/value details, button), optionally on a card. Covers story columns, CTA
+  // cards and contact cards without a block per piece of text.
+  content_stack: {
+    label: "Text section",
+    group: "content",
+    props: z.object({
+      elements: z
+        .array(
+          z.object({
+            kind: z.enum(["eyebrow", "heading", "text", "quote", "details", "button"]),
+            // eyebrow, heading (*words* in stars are accented; new lines break), text, quote
+            text: z.string().max(3000).optional(),
+            // heading size
+            size: z.enum(["xl", "lg", "md"]).optional(),
+            // text style: normal, muted, or a small note
+            tone: z.enum(["normal", "muted", "note"]).optional(),
+            // quote attribution
+            author: z.string().max(120).optional(),
+            // details: label / value rows, value optionally linked
+            rows: z
+              .array(z.object({ label: z.string().max(60), value: z.string().max(300), href: href.optional() }))
+              .max(12)
+              .optional(),
+            // button
+            label: z.string().max(60).optional(),
+            href: href.optional(),
+            style: z.enum(["primary", "secondary", "link"]).optional(),
+            buttonSize: z.enum(["md", "lg"]).optional(),
+          }),
+        )
+        .max(20)
+        .describe("The pieces of the section, top to bottom."),
+      background: z
+        .enum(["none", "tinted", "light"])
+        .default("none")
+        .describe("Plain, or a card: tinted (warm colour) or light, both with a fine dashed inner border."),
+      align: z.enum(["left", "center"]).default("left").describe("Text alignment."),
+    }),
+    defaults: {
+      background: "none",
+      align: "left",
+      elements: [
+        { kind: "eyebrow", text: "About us" },
+        { kind: "heading", text: "Fewer things,\n*made properly.*", size: "xl" },
+        { kind: "text", text: "Tell your story here: who you are, what you make and why it's worth buying.", tone: "muted" },
+        { kind: "button", label: "Shop the collection", href: "/products", style: "primary", buttonSize: "md" },
+      ],
+    },
+  },
   rich_text: { label: "Rich text", group: "content", props: z.object({ document: richText }), defaults: { document: null } },
   image: {
     label: "Image",
     group: "content",
-    props: z.object({ mediaId, alt: z.string().max(300).optional(), href: href.optional(), caption: z.string().max(300).optional() }),
-    defaults: {},
+    props: z.object({
+      mediaId: mediaId.optional().describe("The image. Until one is chosen, a placeholder drawing is shown if a shape is set."),
+      alt: z.string().max(300).optional().describe("Describes the image for screen readers and search engines."),
+      href: href.optional().describe("Optional: make the image a link."),
+      caption: z.string().max(300).optional().describe("Optional short text shown with the image."),
+      shape: z
+        .enum(["original", "portrait", "square", "landscape"])
+        .default("original")
+        .describe("Crop the image to a shape: original keeps it as uploaded; portrait is tall (4:5), landscape wide (16:9)."),
+      captionStyle: z.enum(["below", "overlay"]).default("below").describe("Show the caption under the image, or small on the image (bottom left)."),
+    }),
+    defaults: { shape: "original", captionStyle: "below" },
   },
   video: {
     label: "Video",
@@ -121,8 +199,15 @@ export const blockRegistry: Record<string, BlockDef> = {
   newsletter: {
     label: "Newsletter sign-up",
     group: "marketing",
-    props: z.object({ heading: z.string().max(200), body: z.string().max(500).optional(), buttonLabel: z.string().max(40).default("Subscribe") }),
-    defaults: { heading: "Join our list", buttonLabel: "Subscribe" },
+    props: z.object({
+      heading: z.string().max(200).describe("e.g. Join the workshop letter"),
+      body: z.string().max(500).optional().describe("A line or two on what subscribers get and how often."),
+      buttonLabel: z.string().max(40).default("Subscribe").describe("The button that opens the email field (or sends the form if the field is always shown)."),
+      submitLabel: z.string().max(40).default("Submit").describe("The button next to the email field."),
+      style: z.enum(["band", "plain"]).default("band").describe("Band: a full-width strip in the brand colour, centred. Plain: on the page background."),
+      revealOnClick: z.boolean().default(true).describe("Show the email field only after the Subscribe button is clicked. Off: show it straight away."),
+    }),
+    defaults: { heading: "Join our list", buttonLabel: "Subscribe", submitLabel: "Submit", style: "band", revealOnClick: true },
   },
   tabs: {
     label: "Tabs",
@@ -150,8 +235,20 @@ export const blockRegistry: Record<string, BlockDef> = {
   columns: {
     label: "Columns",
     group: "layout",
-    props: z.object({ gap: z.enum(["none", "sm", "md", "lg"]).default("md"), stackOnMobile: z.boolean().default(true) }),
-    defaults: { gap: "md", stackOnMobile: true },
+    props: z.object({
+      gap: z.enum(["none", "sm", "md", "lg"]).default("md"),
+      // with exactly two columns: their widths on wider screens (first-second)
+      ratio: z
+        .enum(["equal", "60-40", "40-60", "67-33", "33-67"])
+        .default("equal")
+        .describe("Widths of two columns on tablet and desktop, first then second (percent). Equal for three or more."),
+      // vertical alignment of the columns against each other
+      align: z.enum(["top", "center", "bottom"]).default("top").describe("Line the columns up at the top, middle or bottom."),
+      stackOnMobile: z.boolean().default(true).describe("On phones, put the columns under each other."),
+      // when stacked on phones, show the last column first (e.g. image above text)
+      reverseOnMobile: z.boolean().default(false).describe("When stacked on phones, show the last column first (e.g. the image above the text)."),
+    }),
+    defaults: { gap: "md", ratio: "equal", align: "top", stackOnMobile: true, reverseOnMobile: false },
     container: true,
   },
   spacer: { label: "Spacer", group: "layout", props: z.object({ size: z.enum(["sm", "md", "lg", "xl"]).default("md") }), defaults: { size: "md" } },

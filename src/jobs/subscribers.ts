@@ -94,6 +94,7 @@ export async function tagsFor(event: DomainEvent): Promise<string[]> {
     case "price_list.updated":
       return ["products"];
     case "page.published":
+    case "page.deleted":
       return d.kind === "SECTION" ? [`section:${d.handle}`] : [`page:${d.handle}`, "sitemap"];
     case "theme.activated":
       return ["theme"];
@@ -145,6 +146,7 @@ const revalidateTypes = new Set([
   "price_list.created",
   "price_list.updated",
   "page.published",
+  "page.deleted",
   "theme.activated",
   "review.approved",
   "review.rejected",

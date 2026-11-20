@@ -181,6 +181,8 @@ export function translatePage<P extends { title: string; seo: unknown; blocks: u
 // that prop of every item in the `items` list.
 export const BLOCK_TEXT: Record<string, string[]> = {
   hero: ["heading", "subheading", "ctaLabel"],
+  heading_text: ["eyebrow", "heading", "headingAccent", "body", "ctaLabel"],
+  content_stack: ["elements[].text", "elements[].author", "elements[].label", "elements[].rows[].label", "elements[].rows[].value"],
   rich_text: ["document"],
   image: ["alt", "caption"],
   carousel: ["slides[].heading"],
@@ -190,7 +192,7 @@ export const BLOCK_TEXT: Record<string, string[]> = {
   testimonial: ["items[].quote", "items[].author"],
   faq: ["title", "items[].question", "items[].answer"],
   countdown: ["heading"],
-  newsletter: ["heading", "body", "buttonLabel"],
+  newsletter: ["heading", "body", "buttonLabel", "submitLabel"],
   tabs: ["items[].title", "items[].content"],
   accordion: ["items[].title", "items[].content"],
 };
@@ -199,19 +201,23 @@ type BlockNode = { id?: unknown; type?: unknown; props?: Record<string, unknown>
 
 const isNode = (v: unknown): v is BlockNode => !!v && typeof v === "object" && typeof (v as BlockNode).type === "string";
 
+// Copies one translatable text from the translation onto the current block props. Paths name a
+// prop ("heading"), a prop of every list item ("items[].quote"), or deeper lists
+// ("elements[].rows[].label"). List items only line up while the list keeps its length.
 function copyText(target: Record<string, unknown>, from: Record<string, unknown>, path: string) {
-  const [list, prop] = path.split("[].");
-  if (prop) {
-    const own = target[list!];
-    const theirs = from[list!];
-    // list items only line up while the list keeps its length
+  const at = path.indexOf("[].");
+  if (at >= 0) {
+    const list = path.slice(0, at);
+    const rest = path.slice(at + 3);
+    const own = target[list];
+    const theirs = from[list];
     if (!Array.isArray(own) || !Array.isArray(theirs) || own.length !== theirs.length) return;
-    target[list!] = own.map((item, i) => {
-      const t = (theirs[i] ?? {}) as Record<string, unknown>;
-      const value = t[prop];
-      return item && typeof item === "object" && value !== undefined && value !== null && value !== ""
-        ? { ...(item as Record<string, unknown>), [prop]: value }
-        : item;
+    target[list] = own.map((item, i) => {
+      const t = theirs[i];
+      if (!item || typeof item !== "object" || !t || typeof t !== "object") return item;
+      const copy = { ...(item as Record<string, unknown>) };
+      copyText(copy, t as Record<string, unknown>, rest);
+      return copy;
     });
     return;
   }
