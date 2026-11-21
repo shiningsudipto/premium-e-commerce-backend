@@ -20,8 +20,10 @@ import { interpolate, matches, workflowActions, workflowConditions, type Workflo
 export const TRIGGERS = [
   "order.placed",
   "order.paid",
+  "order.processing",
   "order.cancelled",
   "order.fulfilled",
+  "order.shipping",
   "order.delivered",
   "payment.failed",
   "payment.refunded",

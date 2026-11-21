@@ -25,7 +25,7 @@ async function refreshRating(tx: Tx, productId: string) {
 async function isVerifiedBuyer(customerId: string, productId: string) {
   return (
     (await prisma.orderLine.count({
-      where: { productId, fulfilledQuantity: { gt: 0 }, order: { customerId, status: { in: ["PARTIALLY_FULFILLED", "FULFILLED", "DELIVERED", "COMPLETED"] } } },
+      where: { productId, fulfilledQuantity: { gt: 0 }, order: { customerId, status: { in: ["PARTIALLY_FULFILLED", "FULFILLED", "SHIPPING", "DELIVERED", "COMPLETED"] } } },
     })) > 0
   );
 }

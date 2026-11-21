@@ -4,8 +4,18 @@ import { fulfillmentStates, orderStates, paymentStates } from "./order.states.js
 
 describe("order state machine (spec §14.1)", () => {
   it("allows the happy path", () => {
-    const path = ["DRAFT", "PENDING_PAYMENT", "PAID", "PARTIALLY_FULFILLED", "FULFILLED", "DELIVERED", "COMPLETED"] as const;
+    const path = ["DRAFT", "PENDING_PAYMENT", "PAID", "PROCESSING", "PARTIALLY_FULFILLED", "FULFILLED", "SHIPPING", "DELIVERED", "COMPLETED"] as const;
     for (let i = 1; i < path.length; i++) expect(orderStates.can(path[i - 1], path[i])).toBe(true);
+  });
+
+  it("fits processing before fulfilment and shipping before delivery", () => {
+    expect(orderStates.can("PENDING_PAYMENT", "PROCESSING")).toBe(true);
+    expect(orderStates.can("PROCESSING", "FULFILLED")).toBe(true);
+    expect(orderStates.can("PROCESSING", "CANCELLED")).toBe(true);
+    expect(orderStates.can("ON_HOLD", "PROCESSING")).toBe(true);
+    expect(orderStates.can("SHIPPING", "CANCELLED")).toBe(false);
+    expect(orderStates.can("PARTIALLY_FULFILLED", "SHIPPING")).toBe(false);
+    expect(orderStates.can("SHIPPING", "COMPLETED")).toBe(false);
   });
 
   it("rejects transitions that aren't listed", () => {

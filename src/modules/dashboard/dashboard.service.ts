@@ -32,7 +32,7 @@ export async function summary() {
       salesBetween(today, now),
       salesBetween(yesterday, sameTimeYesterday),
       prisma.cart.count({ where: { status: "ACTIVE", updatedAt: { gte: new Date(now.getTime() - 15 * 60_000) }, lines: { some: {} } } }),
-      prisma.order.count({ where: { status: { in: ["PAID", "PARTIALLY_FULFILLED"] } } }),
+      prisma.order.count({ where: { status: { in: ["PAID", "PROCESSING", "PARTIALLY_FULFILLED"] } } }),
       prisma.$queryRaw<[{ n: bigint }]>`SELECT COUNT(*) AS "n" FROM "InventoryLevel" WHERE "available" <= COALESCE("lowStockThreshold", ${threshold})`,
       prisma.affiliateFraudFlag.count({ where: { status: "OPEN" } }),
       prisma.webhookSubscription.count({ where: { isActive: false, disabledAt: { not: null } } }),

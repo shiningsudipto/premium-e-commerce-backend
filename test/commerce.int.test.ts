@@ -295,7 +295,8 @@ describe("order management", () => {
       .set(bearer(owner.token))
       .send({ carrier: "Pathao", trackingNumber: "PX1" })
       .expect(201);
-    expect(fulfilled.body.status).toBe("FULFILLED");
+    // everything fulfilled and the one shipment already with the courier
+    expect(fulfilled.body.status).toBe("SHIPPING");
     expect(await stockOf(red)).toMatchObject({ onHand: 3, reserved: 0, available: 3 });
     expect(fulfilled.body.lines[0].marginMinor).toBe(2 * (200000 - 50000));
 
@@ -304,7 +305,7 @@ describe("order management", () => {
     expect(again.body.code).toBe("INVALID_STATE_TRANSITION");
 
     const paid = await api().post(`/v1/admin/orders/${orderId}/mark-paid`).set(bearer(owner.token)).send({ reference: "COD-123" }).expect(200);
-    expect(paid.body.status).toBe("FULFILLED");
+    expect(paid.body.status).toBe("SHIPPING");
     expect(paid.body.payments[0]).toMatchObject({ status: "CAPTURED", capturedMinor: paid.body.totalMinor });
   });
 
@@ -342,9 +343,8 @@ describe("order management", () => {
       .set(bearer(owner.token))
       .send({ status: "DELIVERED" })
       .expect(200);
-    expect(delivered.body.status).toBe("DELIVERED");
-    const done = await api().post(`/v1/admin/orders/${orderId}/complete`).set(bearer(owner.token)).expect(200);
-    expect(done.body.status).toBe("COMPLETED");
+    // received and already paid: the order closes by itself
+    expect(delivered.body.status).toBe("COMPLETED");
     const invalid = await api().post(`/v1/admin/orders/${orderId}/hold`).set(bearer(owner.token)).send({ reason: "x" }).expect(409);
     expect(invalid.body.code).toBe("INVALID_STATE_TRANSITION");
   });

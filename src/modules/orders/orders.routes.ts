@@ -3,9 +3,24 @@ import { idParam } from "../../contracts/common.js";
 import { ApiRouter, HttpResult } from "../../core/http.js";
 import { cursorQuery, pageOf } from "../../core/pagination.js";
 import { refundWithApproval } from "../approvals/approvals.service.js";
+import type { Actor } from "../../core/actor.js";
+import { DomainError } from "../../core/errors.js";
+import { hasPermission } from "../../core/permissions.js";
 import * as orders from "./orders.service.js";
 
-const orderStatus = z.enum(["DRAFT", "PENDING_PAYMENT", "PAID", "ON_HOLD", "PARTIALLY_FULFILLED", "FULFILLED", "DELIVERED", "COMPLETED", "CANCELLED"]);
+const orderStatus = z.enum([
+  "DRAFT",
+  "PENDING_PAYMENT",
+  "PAID",
+  "PROCESSING",
+  "ON_HOLD",
+  "PARTIALLY_FULFILLED",
+  "FULFILLED",
+  "SHIPPING",
+  "DELIVERED",
+  "COMPLETED",
+  "CANCELLED",
+]);
 const paymentStatus = z.enum(["PENDING", "AUTHORIZED", "CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED", "FAILED", "VOIDED"]);
 const fulfillmentStatus = z.enum(["PENDING", "PICKING", "PACKED", "SHIPPED", "IN_TRANSIT", "DELIVERED", "FAILED_DELIVERY", "RETURNED_TO_SENDER"]);
 
@@ -286,6 +301,52 @@ export const adminOrdersRouter = new ApiRouter("/v1/admin/orders", "Orders")
   })
   .route({
     method: "post",
+    path: "/:id/status",
+    summary: "Set the order's status directly (staff override)",
+    // Any status except Draft, either direction. Forward, what it implies is recorded too (see
+    // orders.setStatus). Cancelled needs a reason and orders.cancel; On hold needs a reason.
+    auth: "admin",
+    permission: "orders.write",
+    params: idParam,
+    status: 200,
+    body: z.object({
+      status: orderStatus.exclude(["DRAFT"]),
+      reason: z.string().trim().min(1).max(500).optional(),
+      refund: z.boolean().default(false),
+    }),
+    response: adminOrderDetail,
+    handler: ({ actor, params, body }) => {
+      // cancelling keeps its own permission
+      if (body.status === "CANCELLED" && !hasPermission("permissions" in actor! ? actor!.permissions : [], "orders.cancel")) {
+        throw new DomainError("FORBIDDEN", "Missing permission orders.cancel");
+      }
+      return orders.setStatus(actor as Actor, params.id, body);
+    },
+  })
+  .route({
+    method: "post",
+    path: "/:id/processing",
+    summary: "Start processing the order (confirmed, being prepared)",
+    auth: "admin",
+    permission: "orders.write",
+    params: idParam,
+    status: 200,
+    response: adminOrderDetail,
+    handler: ({ actor, params }) => orders.startProcessing(actor!, params.id),
+  })
+  .route({
+    method: "post",
+    path: "/:id/shipping",
+    summary: "Mark a fulfilled order as shipping (unsent shipments are marked shipped)",
+    auth: "admin",
+    permission: "orders.fulfill",
+    params: idParam,
+    status: 200,
+    response: adminOrderDetail,
+    handler: ({ actor, params }) => orders.markShipping(actor!, params.id),
+  })
+  .route({
+    method: "post",
     path: "/:id/hold",
     summary: "Put the order on hold",
     auth: "admin",
@@ -310,7 +371,7 @@ export const adminOrdersRouter = new ApiRouter("/v1/admin/orders", "Orders")
   .route({
     method: "post",
     path: "/:id/complete",
-    summary: "Mark a delivered order completed",
+    summary: "Mark a delivered, paid order completed (shown as Fulfilled); happens automatically when both are true",
     auth: "admin",
     permission: "orders.write",
     params: idParam,

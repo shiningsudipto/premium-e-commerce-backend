@@ -16,7 +16,7 @@ type Who = Actor | ActorRef;
 
 const include = { lines: true } satisfies Prisma.ReturnRequestInclude;
 
-const RETURNABLE: string[] = ["PARTIALLY_FULFILLED", "FULFILLED", "DELIVERED", "COMPLETED"];
+const RETURNABLE: string[] = ["PARTIALLY_FULFILLED", "FULFILLED", "SHIPPING", "DELIVERED", "COMPLETED"];
 
 export type ReturnRequestInput = {
   resolution: ReturnResolution;

@@ -20,6 +20,8 @@ export async function formatOrderNumber(n: number, channelId?: string) {
 
 const statusEvent: Partial<Record<OrderStatus, string>> = {
   PAID: "order.paid",
+  PROCESSING: "order.processing",
+  SHIPPING: "order.shipping",
   CANCELLED: "order.cancelled",
   PARTIALLY_FULFILLED: "order.partially_fulfilled",
   FULFILLED: "order.fulfilled",
@@ -36,8 +38,18 @@ export async function addOrderEvent(tx: Tx, orderId: string, w: Who, type: strin
 
 // Every order transition is checked against the table (spec §14.1), version-locked, added to
 // the order timeline and written to the outbox.
-async function moveOrder(tx: Tx, w: Who, order: Order, to: OrderStatus, extra: Prisma.OrderUpdateManyMutationInput = {}, data: Record<string, unknown> = {}) {
-  orderStates.assert(order.status, to);
+// `force` skips the table: staff setting a status by hand (setStatus) or releasing a hold back to
+// a status that was itself set by hand.
+async function moveOrder(
+  tx: Tx,
+  w: Who,
+  order: Order,
+  to: OrderStatus,
+  extra: Prisma.OrderUpdateManyMutationInput = {},
+  data: Record<string, unknown> = {},
+  opts: { force?: boolean } = {},
+) {
+  if (!opts.force) orderStates.assert(order.status, to);
   // deliveredAt starts the return window and the affiliate hold period
   const stamp = to === "DELIVERED" ? { deliveredAt: new Date() } : {};
   const res = await tx.order.updateMany({
@@ -59,6 +71,14 @@ async function lockOrder(tx: Tx, id: string) {
 }
 
 const remaining = (l: OrderLine) => l.quantity - l.fulfilledQuantity - l.refundedQuantity;
+
+// Shipments that haven't left the store yet.
+const NOT_SENT = new Set(["PENDING", "PICKING", "PACKED"]);
+
+// Paid in full: nothing still waiting for its money, and something was captured.
+const isSettled = (payments: Payment[]) =>
+  !payments.some((p) => ["PENDING", "AUTHORIZED"].includes(p.status)) &&
+  payments.some((p) => ["CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED"].includes(p.status));
 
 const isPayLater = (payments: Payment[]) => payments.some((p) => !["FAILED", "VOIDED"].includes(p.status) && paymentProvider(p.provider).payLater);
 
@@ -299,6 +319,7 @@ async function captureInTx(
   // pay-later orders may already be fulfilled; only an awaiting order becomes PAID
   if (order.status === "PENDING_PAYMENT") await moveOrder(tx, w, order, "PAID");
   else await writeEvent(tx, "order.paid", { orderId: order.id, number: order.number, status: order.status }, w);
+  await autoComplete(tx, w, order.id);
 }
 
 // Staff confirm a manual payment (cash on delivery collected, bank transfer received).
@@ -368,9 +389,33 @@ async function syncFulfillmentStatus(tx: Tx, w: Who, orderId: string, data: Reco
   const target: OrderStatus = allDone ? "FULFILLED" : "PARTIALLY_FULFILLED";
   if (order.status === target) {
     await writeEvent(tx, statusEvent[target]!, { orderId, number: order.number, ...data }, w);
-    return order;
+  } else {
+    await moveOrder(tx, w, order, target, {}, data);
   }
-  return moveOrder(tx, w, order, target, {}, data);
+  return syncShipping(tx, w, orderId);
+}
+
+// An order the customer has received and paid for is done: DELIVERED -> COMPLETED (shown to
+// staff as "Fulfilled"). Runs when the last shipment is delivered and when a payment is captured,
+// so a cash-on-delivery order closes as soon as the cash is recorded.
+async function autoComplete(tx: Tx, w: Who, orderId: string) {
+  const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { payments: true } });
+  if (order.status !== "DELIVERED" || !isSettled(order.payments)) return order;
+  return moveOrder(tx, w, order, "COMPLETED", {}, { automatic: true });
+}
+
+// Follows the shipments once everything is fulfilled: FULFILLED -> SHIPPING when every
+// shipment has left the store, then -> DELIVERED when every one has arrived.
+async function syncShipping(tx: Tx, w: Who, orderId: string) {
+  const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { fulfillments: true } });
+  const shipments = order.fulfillments;
+  if (!shipments.length || !["FULFILLED", "SHIPPING"].includes(order.status)) return order;
+  if (shipments.every((f) => f.status === "DELIVERED")) {
+    await moveOrder(tx, w, order, "DELIVERED");
+    return autoComplete(tx, w, orderId);
+  }
+  if (order.status === "FULFILLED" && shipments.every((f) => !NOT_SENT.has(f.status))) return moveOrder(tx, w, order, "SHIPPING");
+  return order;
 }
 
 export async function fulfill(
@@ -386,7 +431,7 @@ export async function fulfill(
 ) {
   await prisma.$transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
-    const canShip = ["PAID", "PARTIALLY_FULFILLED"].includes(order.status) || (order.status === "PENDING_PAYMENT" && isPayLater(order.payments));
+    const canShip = ["PAID", "PROCESSING", "PARTIALLY_FULFILLED"].includes(order.status) || (order.status === "PENDING_PAYMENT" && isPayLater(order.payments));
     if (!canShip) throw new DomainError("INVALID_STATE_TRANSITION", `An order in ${order.status} can't be fulfilled`);
 
     const requested = input.lines ?? order.lines.filter((l) => remaining(l) > 0).map((l) => ({ orderLineId: l.id, quantity: remaining(l) }));
@@ -473,10 +518,7 @@ export async function updateFulfillment(
         to: input.status,
       });
       if (input.status === "SHIPPED") await writeEvent(tx, "fulfillment.shipped", { orderId: f.orderId, fulfillmentId }, actor);
-      if (input.status === "DELIVERED") {
-        const order = await tx.order.findUniqueOrThrow({ where: { id: f.orderId }, include: { fulfillments: true } });
-        if (order.status === "FULFILLED" && order.fulfillments.every((x) => x.status === "DELIVERED")) await moveOrder(tx, actor, order, "DELIVERED");
-      }
+      await syncShipping(tx, actor, f.orderId);
     }
     await recordAudit(tx, actor, { action: "fulfillment.updated", entityType: "Fulfillment", entityId: fulfillmentId, before: f, after: input });
     return f.orderId;
@@ -571,9 +613,10 @@ export async function refund(
   return adminOrder(orderId);
 }
 
-async function cancelInTx(tx: Tx, w: Who, orderId: string, reason: string) {
+async function cancelInTx(tx: Tx, w: Who, orderId: string, reason: string, force = false) {
   const order = await lockOrder(tx, orderId);
-  orderStates.assert(order.status, "CANCELLED");
+  if (order.status === "CANCELLED") throw new DomainError("INVALID_STATE_TRANSITION", "The order is already cancelled");
+  if (!force) orderStates.assert(order.status, "CANCELLED");
   if (order.payments.some((p) => ["CAPTURED", "PARTIALLY_REFUNDED"].includes(p.status) && p.capturedMinor > p.refundedMinor)) {
     throw new DomainError("CONFLICT", "Refund the captured payment before cancelling");
   }
@@ -587,11 +630,11 @@ async function cancelInTx(tx: Tx, w: Who, orderId: string, reason: string) {
     const voided = await movePayment(tx, p, "VOIDED");
     await recordTransaction(tx, voided, "VOID", "SUCCESS", 0);
   }
-  return moveOrder(tx, w, order, "CANCELLED", { cancelReason: reason, cancelledAt: new Date() }, { reason });
+  return moveOrder(tx, w, order, "CANCELLED", { cancelReason: reason, cancelledAt: new Date(), holdPreviousStatus: null }, { reason, ...(force ? { manual: true } : {}) }, { force });
 }
 
 // Cancel (spec §14.1). Captured money must be refunded first (or pass refund: true).
-export async function cancel(actor: Actor, orderId: string, input: { reason: string; refund?: boolean }) {
+export async function cancel(actor: Actor, orderId: string, input: { reason: string; refund?: boolean }, force = false) {
   if (input.refund) {
     const order = await prisma.order.findUnique({ where: { id: orderId }, include: { payments: true } });
     const captured = order?.payments.find((p) => ["CAPTURED", "PARTIALLY_REFUNDED"].includes(p.status) && p.capturedMinor > p.refundedMinor);
@@ -602,8 +645,165 @@ export async function cancel(actor: Actor, orderId: string, input: { reason: str
     await paymentProvider(p.provider).void({ providerRef: p.providerRef });
   }
   await prisma.$transaction(async (tx) => {
-    await cancelInTx(tx, actor, orderId, input.reason);
+    await cancelInTx(tx, actor, orderId, input.reason, force);
     await recordAudit(tx, actor, { action: "order.cancelled", entityType: "Order", entityId: orderId, reason: input.reason });
+  });
+  return adminOrder(orderId);
+}
+
+// Staff confirmed the order and started preparing it. Like fulfilment, an unpaid order may
+// only start when it's paid on delivery / by transfer.
+export async function startProcessing(actor: Actor, orderId: string) {
+  await prisma.$transaction(async (tx) => {
+    const order = await lockOrder(tx, orderId);
+    if (order.status === "PENDING_PAYMENT" && !isPayLater(order.payments)) {
+      throw new DomainError("INVALID_STATE_TRANSITION", "This order has to be paid before it can be processed");
+    }
+    await moveOrder(tx, actor, order, "PROCESSING");
+    await recordAudit(tx, actor, { action: "order.processing", entityType: "Order", entityId: orderId });
+  });
+  return adminOrder(orderId);
+}
+
+// Everything has gone to the courier: shipments not sent yet are marked shipped and the order
+// moves to SHIPPING (also for orders whose shipments were all sent before SHIPPING existed).
+export async function markShipping(actor: Actor, orderId: string) {
+  await prisma.$transaction(async (tx) => {
+    const order = await lockOrder(tx, orderId);
+    orderStates.assert(order.status, "SHIPPING");
+    const now = new Date();
+    for (const f of order.fulfillments.filter((x) => NOT_SENT.has(x.status))) {
+      await tx.fulfillment.update({ where: { id: f.id }, data: { status: "SHIPPED", shippedAt: f.shippedAt ?? now, version: { increment: 1 } } });
+      await addOrderEvent(tx, orderId, actor, "fulfillment", `Fulfillment ${f.status} -> SHIPPED`, { fulfillmentId: f.id, from: f.status, to: "SHIPPED" });
+      await writeEvent(tx, "fulfillment.shipped", { orderId, fulfillmentId: f.id }, actor);
+    }
+    const fresh = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
+    await moveOrder(tx, actor, fresh, "SHIPPING");
+    await recordAudit(tx, actor, { action: "order.shipping", entityType: "Order", entityId: orderId });
+  });
+  return adminOrder(orderId);
+}
+
+// ── Setting a status by hand ─────────────────────────────────────────────────
+
+export type SettableStatus = Exclude<OrderStatus, "DRAFT">;
+
+// How far along an order is, for "does this status mean it has shipped / been paid".
+const STAGE: Partial<Record<OrderStatus, number>> = {
+  PENDING_PAYMENT: 0,
+  PAID: 1,
+  PROCESSING: 2,
+  PARTIALLY_FULFILLED: 3,
+  FULFILLED: 4,
+  SHIPPING: 5,
+  DELIVERED: 6,
+  COMPLETED: 7,
+};
+// what shipments look like at each status that means "everything is in a shipment"
+const SHIPMENT_FOR: Partial<Record<OrderStatus, "PENDING" | "SHIPPED" | "DELIVERED">> = {
+  FULFILLED: "PENDING",
+  SHIPPING: "SHIPPED",
+  DELIVERED: "DELIVERED",
+  COMPLETED: "DELIVERED",
+};
+
+// Staff set any status directly from the order page, without waiting on the customer or the
+// courier. Going forward, what the status implies is recorded with it so the order stays
+// consistent: Paid / Fulfilled record the pending payment as received; Packed, Shipping,
+// Delivered and Fulfilled put the items left into a shipment and move shipments along.
+// Going back only changes the status. A cancelled order can't be reopened (its stock and
+// payments were released).
+export async function setStatus(actor: Actor, orderId: string, input: { status: SettableStatus; reason?: string; refund?: boolean }) {
+  const to = input.status;
+  const pre = await prisma.order.findUnique({ where: { id: orderId }, include: { payments: true } });
+  if (!pre) throw notFound("Order");
+  if (pre.status === to) throw new DomainError("BAD_REQUEST", "The order already has this status");
+  if (pre.status === "CANCELLED") throw new DomainError("INVALID_STATE_TRANSITION", "A cancelled order can't be reopened");
+
+  if (to === "CANCELLED") {
+    if (!input.reason) throw new DomainError("BAD_REQUEST", "Give a reason for cancelling");
+    return cancel(actor, orderId, { reason: input.reason, refund: input.refund }, true);
+  }
+  if (to === "ON_HOLD" && !input.reason) throw new DomainError("BAD_REQUEST", "Give a reason for the hold");
+
+  // the payment first: providers are called outside the transaction, as in markPaid
+  const recordsPayment = to === "PAID" || to === "COMPLETED";
+  const captures: Array<{ paymentId: string; result: Awaited<ReturnType<ReturnType<typeof paymentProvider>["capture"]>> }> = [];
+  if (recordsPayment) {
+    for (const p of pre.payments.filter((x) => ["PENDING", "AUTHORIZED"].includes(x.status))) {
+      captures.push({ paymentId: p.id, result: await paymentProvider(p.provider).capture({ providerRef: p.providerRef, amountMinor: p.amountMinor, reference: "Set by staff" }) });
+    }
+  }
+
+  await prisma.$transaction(async (tx) => {
+    let order = await lockOrder(tx, orderId);
+    for (const c of captures) {
+      const fresh = order.payments.find((p) => p.id === c.paymentId)!;
+      await captureInTx(tx, actor, order, fresh, c.result);
+      order = await lockOrder(tx, orderId);
+    }
+
+    const shipmentStatus = SHIPMENT_FOR[to];
+    const forward = (STAGE[to] ?? -1) > (STAGE[order.status] ?? -1);
+    if (shipmentStatus && forward) {
+      const now = new Date();
+      // what's left goes into one shipment
+      const left = order.lines.filter((l) => remaining(l) > 0).map((l) => ({ orderLineId: l.id, quantity: remaining(l), variantId: l.variantId }));
+      if (left.length) {
+        const locationId = await defaultLocationId(tx);
+        const fulfillment = await tx.fulfillment.create({
+          data: {
+            orderId,
+            locationId,
+            status: shipmentStatus,
+            shippedAt: shipmentStatus === "PENDING" ? null : now,
+            deliveredAt: shipmentStatus === "DELIVERED" ? now : null,
+            lines: { create: left.map((r) => ({ orderLineId: r.orderLineId, quantity: r.quantity })) },
+          },
+        });
+        for (const r of left) await tx.orderLine.update({ where: { id: r.orderLineId }, data: { fulfilledQuantity: { increment: r.quantity } } });
+        await commitFulfilled(tx, actor, left.map((r) => ({ variantId: r.variantId, quantity: r.quantity })), orderId, locationId);
+        await addOrderEvent(tx, orderId, actor, "fulfillment", `Fulfillment created (${shipmentStatus})`, { fulfillmentId: fulfillment.id, manual: true });
+        if (shipmentStatus !== "PENDING") await writeEvent(tx, "fulfillment.shipped", { orderId, fulfillmentId: fulfillment.id }, actor);
+      }
+      // existing shipments catch up
+      if (shipmentStatus !== "PENDING") {
+        for (const f of order.fulfillments) {
+          const behind =
+            shipmentStatus === "SHIPPED" ? NOT_SENT.has(f.status) : !["DELIVERED", "RETURNED_TO_SENDER"].includes(f.status);
+          if (!behind) continue;
+          await tx.fulfillment.update({
+            where: { id: f.id },
+            data: {
+              status: shipmentStatus,
+              shippedAt: f.shippedAt ?? now,
+              deliveredAt: shipmentStatus === "DELIVERED" ? now : undefined,
+              version: { increment: 1 },
+            },
+          });
+          await addOrderEvent(tx, orderId, actor, "fulfillment", `Fulfillment ${f.status} -> ${shipmentStatus}`, { fulfillmentId: f.id, from: f.status, to: shipmentStatus, manual: true });
+          if (NOT_SENT.has(f.status)) await writeEvent(tx, "fulfillment.shipped", { orderId, fulfillmentId: f.id }, actor);
+        }
+      }
+    }
+
+    // capturing may already have moved it (pending payment -> paid)
+    const current = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
+    if (current.status !== to) {
+      const extra: Prisma.OrderUpdateManyMutationInput =
+        to === "ON_HOLD"
+          ? { holdPreviousStatus: current.status }
+          : { holdPreviousStatus: null, ...(to === "COMPLETED" && !current.deliveredAt ? { deliveredAt: new Date() } : {}) };
+      await moveOrder(tx, actor, current, to, extra, { manual: true, ...(input.reason ? { reason: input.reason } : {}) }, { force: true });
+    }
+    await recordAudit(tx, actor, {
+      action: "order.status_set",
+      entityType: "Order",
+      entityId: orderId,
+      before: { status: pre.status },
+      after: { status: to },
+      reason: input.reason,
+    });
   });
   return adminOrder(orderId);
 }
@@ -621,7 +821,7 @@ export async function releaseHold(actor: Actor, orderId: string) {
   await prisma.$transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
     if (order.status !== "ON_HOLD" || !order.holdPreviousStatus) throw new DomainError("INVALID_STATE_TRANSITION", "Order is not on hold");
-    await moveOrder(tx, actor, order, order.holdPreviousStatus, { holdPreviousStatus: null });
+    await moveOrder(tx, actor, order, order.holdPreviousStatus, { holdPreviousStatus: null }, {}, { force: true });
     await recordAudit(tx, actor, { action: "order.released", entityType: "Order", entityId: orderId });
   });
   return adminOrder(orderId);
@@ -630,6 +830,10 @@ export async function releaseHold(actor: Actor, orderId: string) {
 export async function complete(actor: Actor, orderId: string) {
   await prisma.$transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
+    // "Fulfilled" means received and paid
+    if (order.status === "DELIVERED" && !isSettled(order.payments)) {
+      throw new DomainError("CONFLICT", "Record the payment before marking the order fulfilled");
+    }
     await moveOrder(tx, actor, order, "COMPLETED");
     await recordAudit(tx, actor, { action: "order.completed", entityType: "Order", entityId: orderId });
   });

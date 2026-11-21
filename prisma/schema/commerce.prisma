@@ -21,9 +21,13 @@ enum OrderStatus {
   DRAFT
   PENDING_PAYMENT
   PAID
+  // staff confirmed the order and are preparing it
+  PROCESSING
   ON_HOLD
   PARTIALLY_FULFILLED
   FULFILLED
+  // every shipment has left with the courier
+  SHIPPING
   DELIVERED
   COMPLETED
   CANCELLED
