@@ -1,0 +1,19 @@
+// API keys for AI providers (admin → Integrations → AI). Several keys can be added so requests
+// move on to the next one when a key runs out of quota. The key itself is encrypted with
+// APP_ENCRYPTION_KEY (AES-256-GCM, core/crypto.ts) and never returned; only its last 4 characters.
+model AiKey {
+  id           String    @id @default(cuid())
+  provider     String    @default("gemini")
+  name         String
+  encryptedKey String
+  last4        String
+  createdById  String?
+  lastUsedAt   DateTime?
+  // the latest failure, e.g. quota reached; cleared by the next success
+  lastError    String?
+  lastErrorAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([provider])
+}

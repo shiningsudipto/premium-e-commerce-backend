@@ -16,6 +16,7 @@ import {
   variantAvailability,
   variantInput,
 } from "./catalog.schemas.js";
+import * as copy from "./product-copy.service.js";
 import * as products from "./product.service.js";
 import * as taxonomy from "./taxonomy.service.js";
 
@@ -108,6 +109,42 @@ export const adminCatalogRouter = new ApiRouter("/v1/admin", "Catalog")
     }),
     response: pageOf(productListItem),
     handler: ({ query }) => products.listAdminProducts(query),
+  })
+  .route({
+    method: "post",
+    path: "/products/ai-suggest",
+    summary: "Suggest a title, description and SEO fields with AI from the details and first two photos (nothing is saved)",
+    auth: "admin",
+    permission: "products.write",
+    rateLimit: "ai",
+    body: z.object({
+      // the first two of mediaIds (in order) are sent; without them, an existing product's first two photos
+      productId: z.string().optional(),
+      title: z.string().trim().min(2).max(200),
+      vendor: z.string().max(100).nullish(),
+      tags: z.array(z.string().max(60)).max(30).optional(),
+      categoryIds: z.array(z.string()).max(20).optional(),
+      productTypeId: z.string().nullish(),
+      options: z
+        .array(z.object({ name: z.string().max(40), values: z.array(z.string().max(60)).max(50) }))
+        .max(3)
+        .optional(),
+      notes: z.string().max(1000).optional(),
+      currentDescription: z.unknown().optional(),
+      mediaIds: z.array(z.string()).max(10).optional(),
+      // a Gemini model id from GET /v1/admin/ai/models; the default model when left out
+      model: z.string().max(80).optional(),
+      // an AI key id from GET /v1/admin/ai/models; every key in turn when left out
+      keyId: z.string().max(40).optional(),
+    }),
+    response: z.object({
+      title: z.string(),
+      description: z.object({ type: z.literal("doc"), content: z.array(z.unknown()) }),
+      seoTitle: z.string(),
+      seoDescription: z.string(),
+      imagesUsed: z.number(),
+    }),
+    handler: ({ body }) => copy.suggestProductCopy(body),
   })
   .route({
     method: "get",

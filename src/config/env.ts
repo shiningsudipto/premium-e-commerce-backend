@@ -49,6 +49,13 @@ const envSchema = z.object({
   SMTP_URL: z.string().optional(),
   EMAIL_FROM: z.string().default("Premium EC <no-reply@example.com>"),
 
+  // AI product copy in admin (Google Gemini). Without a key the "Suggest with AI" button explains
+  // what's missing. GEMINI_MODEL is tried first; when it's overloaded, slow or retired the request
+  // goes to GEMINI_FALLBACK_MODEL (a lighter model that's rarely busy).
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default("gemini-3.8-flash"),
+  GEMINI_FALLBACK_MODEL: z.string().default("gemini-3.1-flash-lite"),
+
   // media storage: Cloudinary when CLOUDINARY_URL is set (cloudinary://API_KEY:API_SECRET@CLOUD_NAME),
   // otherwise S3 when S3_BUCKET is set, otherwise uploads are off
   CLOUDINARY_URL: z
