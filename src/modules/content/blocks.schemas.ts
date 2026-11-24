@@ -141,12 +141,18 @@ export const blockRegistry: Record<string, BlockDef> = {
     group: "commerce",
     props: z.object({
       title: z.string().max(200).optional(),
+      subtitle: z.string().max(300).optional().describe("A short line under the title."),
       source: z.enum(["collection", "category", "products"]),
-      ref: z.string().optional(),
+      // the collection or category handle (source collection / category)
+      ref: z.string().max(200).optional(),
       productIds: z.array(z.string()).max(48).optional(),
+      // Layout: products per row on large screens (phones show 2, tablets up to 3) and how many
+      // rows; together they set how many products show. Older blocks without them use `limit`.
+      columns: z.number().int().min(2).max(6).optional(),
+      rows: z.number().int().min(1).max(8).optional(),
       limit: z.number().int().min(1).max(48).default(8),
     }),
-    defaults: { source: "collection", limit: 8 },
+    defaults: { source: "collection", columns: 4, rows: 2, limit: 8 },
   },
   collection_list: {
     label: "Collection list",

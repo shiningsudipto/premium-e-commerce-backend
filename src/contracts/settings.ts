@@ -148,6 +148,90 @@ export const settingsRegistry = defineSettings({
     description: "Record product views and add-to-bag actions from the storefront for the Product activity report.",
   },
 
+  // ── Tracking & verification (storefront only; never on the admin) ──
+  // IDs only: the storefront adds each service's official snippet itself. Empty turns it off.
+  "tracking.ga4_measurement_id": {
+    schema: z
+      .string()
+      .trim()
+      .max(20)
+      .regex(/^(G-[A-Z0-9]{4,15})?$/, "Looks like G-XXXXXXXXXX"),
+    default: "",
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Google Analytics 4 measurement ID (G-XXXXXXXXXX). Empty turns Google Analytics off.",
+  },
+  "tracking.gtm_container_id": {
+    schema: z
+      .string()
+      .trim()
+      .max(20)
+      .regex(/^(GTM-[A-Z0-9]{4,12})?$/, "Looks like GTM-XXXXXXX"),
+    default: "",
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Google Tag Manager container ID (GTM-XXXXXXX). Empty turns it off.",
+  },
+  "tracking.clarity_project_id": {
+    schema: z
+      .string()
+      .trim()
+      .max(20)
+      .regex(/^([a-z0-9]{6,20})?$/, "Letters and numbers only, as shown in Clarity's settings"),
+    default: "",
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Microsoft Clarity project ID. Empty turns Clarity off.",
+  },
+  "tracking.meta_pixel_id": {
+    schema: z
+      .string()
+      .trim()
+      .max(20)
+      .regex(/^(\d{8,20})?$/, "Numbers only"),
+    default: "",
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Meta (Facebook) Pixel ID. Empty turns the pixel off.",
+  },
+  "tracking.google_site_verification": {
+    schema: z
+      .string()
+      .trim()
+      .max(100)
+      .regex(/^([A-Za-z0-9_-]{10,100})?$/, "Only the content value of Google's meta tag"),
+    default: "",
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Google Search Console verification token (the content value of its meta tag).",
+  },
+  "tracking.bing_site_verification": {
+    schema: z
+      .string()
+      .trim()
+      .max(100)
+      .regex(/^([A-Za-z0-9_-]{10,100})?$/, "Only the content value of Bing's meta tag"),
+    default: "",
+    scopes: ["global"],
+    permission: "settings.write",
+    description: "Bing Webmaster Tools verification token (the content value of its msvalidate.01 meta tag).",
+  },
+  // free code runs on every storefront page, checkout included: only staff who manage secrets
+  "tracking.custom_head_code": {
+    schema: z.string().max(20_000),
+    default: "",
+    scopes: ["global"],
+    permission: "settings.secrets.write",
+    description: "HTML added to the <head> of every storefront page (scripts, meta and link tags).",
+  },
+  "tracking.custom_body_code": {
+    schema: z.string().max(20_000),
+    default: "",
+    scopes: ["global"],
+    permission: "settings.secrets.write",
+    description: "HTML added at the end of the <body> of every storefront page.",
+  },
+
   // ── Reviews & Q&A ──
   "reviews.auto_approve": {
     // D8

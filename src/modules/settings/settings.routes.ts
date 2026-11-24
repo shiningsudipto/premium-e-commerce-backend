@@ -127,6 +127,17 @@ export const storeConfigRouter = new ApiRouter("/v1/store", "Store config")
       guestCheckout: z.boolean(),
       // the storefront reports product views and bag adds only when this is on
       productActivity: z.boolean(),
+      // analytics and verification (IDs; empty = off) and the custom code; all of it ends up in the page
+      tracking: z.object({
+        ga4: z.string(),
+        gtm: z.string(),
+        clarity: z.string(),
+        metaPixel: z.string(),
+        googleVerification: z.string(),
+        bingVerification: z.string(),
+        customHead: z.string(),
+        customBody: z.string(),
+      }),
       market: z.object({ handle: z.string(), currency: z.string(), locales: z.array(z.string()), defaultLocale: z.string(), taxInclusive: z.boolean() }),
       locale: z.string(),
     }),
@@ -137,6 +148,16 @@ export const storeConfigRouter = new ApiRouter("/v1/store", "Store config")
         supportEmail: await settings.get("store.support_email", scope),
         guestCheckout: await settings.get("checkout.guest_enabled", scope),
         productActivity: await settings.get("analytics.product_activity_enabled"),
+        tracking: {
+          ga4: await settings.get("tracking.ga4_measurement_id"),
+          gtm: await settings.get("tracking.gtm_container_id"),
+          clarity: await settings.get("tracking.clarity_project_id"),
+          metaPixel: await settings.get("tracking.meta_pixel_id"),
+          googleVerification: await settings.get("tracking.google_site_verification"),
+          bingVerification: await settings.get("tracking.bing_site_verification"),
+          customHead: await settings.get("tracking.custom_head_code"),
+          customBody: await settings.get("tracking.custom_body_code"),
+        },
         market: ctx.market,
         locale: ctx.locale,
       };

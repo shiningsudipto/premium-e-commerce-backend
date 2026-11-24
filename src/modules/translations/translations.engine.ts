@@ -186,7 +186,7 @@ export const BLOCK_TEXT: Record<string, string[]> = {
   rich_text: ["document"],
   image: ["alt", "caption"],
   carousel: ["slides[].heading"],
-  product_grid: ["title"],
+  product_grid: ["title", "subtitle"],
   collection_list: ["title"],
   recommendations: ["title"],
   testimonial: ["items[].quote", "items[].author"],
