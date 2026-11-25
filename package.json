@@ -21,7 +21,8 @@
     "prisma:generate": "prisma generate",
     "prisma:studio": "prisma studio",
     "postinstall": "prisma generate",
-    "email:templates": "tsx src/scripts/sync-email-templates.ts"
+    "email:templates": "tsx src/scripts/sync-email-templates.ts",
+    "store:provision": "tsx src/scripts/provision-store.ts"
   },
   "author": "",
   "license": "ISC",
