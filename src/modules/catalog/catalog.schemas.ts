@@ -213,6 +213,7 @@ export const listingQuery = z
     q: z.string().trim().min(1).max(200).optional(),
     category: z.string().optional(),
     collection: z.string().optional(),
+    productType: z.string().max(200).optional(),
     minPrice: z.coerce.number().int().min(0).optional(),
     maxPrice: z.coerce.number().int().min(0).optional(),
     vendor: csvList.optional(),
@@ -223,7 +224,7 @@ export const listingQuery = z
     facets: z.stringbool().default(true),
   })
   .catchall(csvList)
-  .transform(({ q, category, collection, minPrice, maxPrice, vendor, inStock, sort, page, pageSize, facets, ...rest }) => {
+  .transform(({ q, category, collection, productType, minPrice, maxPrice, vendor, inStock, sort, page, pageSize, facets, ...rest }) => {
     const pick = (prefix: string) =>
       Object.fromEntries(
         Object.entries(rest)
@@ -234,6 +235,7 @@ export const listingQuery = z
       q,
       category,
       collection,
+      productType,
       minPrice,
       maxPrice,
       vendors: vendor,

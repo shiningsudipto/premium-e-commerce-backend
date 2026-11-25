@@ -29,6 +29,8 @@ export type ListingQuery = {
   search?: { tsquery: string | null; pinnedIds: string[]; boostedIds: string[]; hiddenIds: string[] };
   category?: string;
   collection?: string;
+  // product type handle (page-builder product carousels)
+  productType?: string;
   minPrice?: number;
   maxPrice?: number;
   vendors?: string[];
@@ -103,6 +105,10 @@ async function scopeFor(query: ListingQuery, channelId: string): Promise<Scope> 
       const parts = rules.conditions.map(ruleCondition);
       where.push(parts.length ? sql`(${Prisma.join(parts, rules.match === "all" ? " AND " : " OR ")})` : sql`false`);
     }
+  }
+
+  if (query.productType) {
+    where.push(sql`p."productTypeId" IN (SELECT "id" FROM "ProductType" WHERE "handle" = ${query.productType})`);
   }
 
   if (query.q) {

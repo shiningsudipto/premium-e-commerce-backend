@@ -35,7 +35,10 @@ export function collectRefs(blocks: unknown, refs: Refs = { mediaIds: new Set(),
       const handle = str(p.sectionHandle);
       if (handle) refs.sectionHandles.add(handle);
     }
-    if (block.type === "product_grid" && p.source === "products" && Array.isArray(p.productIds)) {
+    const handPicked =
+      (block.type === "product_grid" && p.source === "products") ||
+      (block.type === "carousel" && p.content === "products" && p.source === "products");
+    if (handPicked && Array.isArray(p.productIds)) {
       for (const id of p.productIds.slice(0, 48)) if (str(id)) refs.productIds.add(id as string);
     }
     if (block.children) collectRefs(block.children, refs);

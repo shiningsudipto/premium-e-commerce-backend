@@ -127,14 +127,42 @@ export const blockRegistry: Record<string, BlockDef> = {
   carousel: {
     label: "Carousel",
     group: "content",
-    props: z.object({
-      slides: z
-        .array(z.object({ mediaId, heading: z.string().max(200).optional(), href: href.optional() }))
-        .min(1)
-        .max(12),
-      autoplaySeconds: z.number().int().min(0).max(30).default(0),
-    }),
-    defaults: { slides: [], autoplaySeconds: 0 },
+    // Two motions × two kinds of content:
+    //   motion "swipe": arrow buttons, swipe on touch, drag with the mouse;
+    //   motion "scroll": on large screens the section pins and the slides move sideways as the
+    //   page scrolls (like the home page's story); phones get a swipeable row.
+    //   content "slides": image cards with heading, text and link; "products": product cards
+    //   from a category, collection, product type or a hand-picked list.
+    props: z
+      .object({
+        title: z.string().max(200).optional(),
+        subtitle: z.string().max(300).optional(),
+        motion: z.enum(["swipe", "scroll"]).default("swipe"),
+        content: z.enum(["slides", "products"]).default("slides"),
+        slides: z
+          .array(
+            z.object({
+              mediaId,
+              heading: z.string().max(200).optional(),
+              body: z.string().max(600).optional().describe("A few lines under the heading."),
+              href: href.optional(),
+              linkLabel: z.string().max(60).optional().describe("Link text, e.g. Read more. Leave empty to make the whole card the link."),
+            }),
+          )
+          .max(12)
+          .default([]),
+        source: z.enum(["category", "collection", "product_type", "products"]).default("category"),
+        // category / collection / product type handle
+        ref: z.string().max(200).optional(),
+        productIds: z.array(z.string()).max(24).optional(),
+        limit: z.number().int().min(2).max(24).default(8),
+        autoplaySeconds: z.number().int().min(0).max(30).default(0),
+      })
+      .superRefine((p, ctx) => {
+        if (p.content === "slides" && p.slides.length === 0)
+          ctx.addIssue({ code: "custom", path: ["slides"], message: "Add at least one slide" });
+      }),
+    defaults: { motion: "swipe", content: "slides", slides: [], source: "category", limit: 8, autoplaySeconds: 0 },
   },
   product_grid: {
     label: "Product grid",
