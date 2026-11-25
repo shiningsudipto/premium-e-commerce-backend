@@ -1,6 +1,7 @@
 import type { RequestHandler } from "express";
 import { env, isProduction } from "../config/env.js";
 import { DomainError } from "./errors.js";
+import { isDomainOrigin } from "../modules/domains/domains.service.js";
 
 // Cookie sessions ride along on every request the browser makes, so a write authenticated by a
 // cookie (or any call to a /session endpoint) must come from one of our own web origins. Browsers
@@ -11,6 +12,8 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const SESSION_PATH = /^\/v1\/(admin|store)\/session\//;
 
 export function isAllowedOrigin(origin: string): boolean {
+  // the store's own addresses (platform subdomain, connected domains) are always its origins
+  if (isDomainOrigin(origin)) return true;
   if (env.CORS_ORIGINS.length) return env.CORS_ORIGINS.includes(origin);
   // no list configured: any origin in development, none in production
   return !isProduction;

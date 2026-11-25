@@ -5,6 +5,7 @@ import { settings } from "../../contracts/settings.js";
 import { DomainError } from "../../core/errors.js";
 import { formatMoney } from "../../core/money.js";
 import { prisma } from "../../lib/prisma.js";
+import { primaryUrl } from "../domains/domains.service.js";
 
 // Templates live in Postgres and are edited in admin (spec §5.13). Handlebars escapes HTML
 // by default, so customer-supplied values (names, addresses) can't inject markup.
@@ -63,7 +64,8 @@ export async function storefrontUrl(path: string, opts: { locale?: string | null
   const market = opts.marketId
     ? await prisma.market.findUnique({ where: { id: opts.marketId }, select: { handle: true, defaultLocale: true, locales: true } })
     : await prisma.market.findFirst({ where: { isDefault: true, isActive: true }, select: { handle: true, defaultLocale: true, locales: true } });
-  const base = env.STOREFRONT_URL.replace(/\/+$/, "");
+  // the store's primary address (a connected domain, the platform subdomain, or STOREFRONT_URL)
+  const base = await primaryUrl();
   if (!market) return `${base}${path}`;
   const language = opts.locale?.split("-")[0]?.toLowerCase();
   const locale = language && market.locales.includes(language) ? language : market.defaultLocale;

@@ -8,6 +8,7 @@ import { connectMongo, disconnectMongo } from "./mongo/connection.js";
 import { clearCustomFieldCache } from "./modules/custom-fields/custom-fields.service.js";
 import { clearPriceListCache } from "./modules/pricing/pricing.service.js";
 import { clearExperimentCache } from "./modules/experiments/experiments.service.js";
+import { clearDomainCache, liveDomains } from "./modules/domains/domains.service.js";
 
 async function main() {
   // Mongo only holds logs; the API serves without it
@@ -16,7 +17,10 @@ async function main() {
     if (type.startsWith("price_list.")) clearPriceListCache();
     if (type.startsWith("custom_field.")) clearCustomFieldCache();
     if (type === "experiment.updated") clearExperimentCache();
+    if (type === "domain.updated") clearDomainCache();
   });
+  // the origin check reads the store's addresses from memory: load them before serving
+  await liveDomains().catch((err) => logger.error({ err }, "domains failed to load; retried on next request"));
   await startChangeListener();
   // start the queue client now so the first enqueue (and /health/ready) doesn't wait on it
   void getBoss().catch((err) => logger.error({ err }, "queue failed to start; retried on next use"));

@@ -1,0 +1,27 @@
+// Domains connected to this store (admin → Domains). The store's free platform subdomain comes
+// from configuration (PLATFORM_DOMAIN + STORE_SLUG) and isn't stored here. A domain goes live once
+// its DNS points at the platform and its TXT record proves the store owner controls it; then it
+// can become the primary address, and the other addresses redirect to it.
+enum DomainStatus {
+  PENDING
+  ACTIVE
+}
+
+model Domain {
+  id                String       @id @default(cuid())
+  // lower-case, punycode for international names, no port or trailing dot
+  hostname          String       @unique
+  status            DomainStatus @default(PENDING)
+  isPrimary         Boolean      @default(false)
+  // value of the TXT record at _shop-verify.<hostname>
+  verificationToken String
+  verifiedAt        DateTime?
+  lastCheckedAt     DateTime?
+  // why the latest check didn't pass (or, for a live domain, what's wrong with it now)
+  lastError         String?
+  createdById       String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@index([status])
+}

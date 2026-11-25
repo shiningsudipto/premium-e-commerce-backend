@@ -124,6 +124,8 @@ export async function tagsFor(event: DomainEvent): Promise<string[]> {
       }
     case "redirect.updated":
       return ["redirects"];
+    case "domain.updated":
+      return ["config", "domains"];
     case "setting.updated":
     case "flag.updated":
     case "market.updated":
@@ -154,6 +156,7 @@ const revalidateTypes = new Set([
   "menu.updated",
   "translation.updated",
   "redirect.updated",
+  "domain.updated",
   "setting.updated",
   "flag.updated",
   "market.updated",

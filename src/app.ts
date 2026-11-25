@@ -7,7 +7,7 @@ import { pinoHttp } from "pino-http";
 import { buildOpenApi } from "./contracts/openapi.js";
 import { env, isProduction } from "./config/env.js";
 import { authenticate } from "./core/authenticate.js";
-import { requireAllowedOrigin } from "./core/csrf.js";
+import { isAllowedOrigin, requireAllowedOrigin } from "./core/csrf.js";
 import { errorHandler, notFoundHandler } from "./core/error-handler.js";
 import { logger } from "./core/logger.js";
 import { connectMongo } from "./mongo/connection.js";
@@ -46,7 +46,8 @@ export function createApp() {
   app.use(helmet());
   app.use(
     cors({
-      origin: env.CORS_ORIGINS.length ? env.CORS_ORIGINS : !isProduction,
+      // configured origins plus the store's own addresses (core/csrf.ts)
+      origin: (origin, cb) => cb(null, !origin || isAllowedOrigin(origin)),
       credentials: true,
       exposedHeaders: ["x-request-id", "ratelimit", "ratelimit-policy"],
     }),

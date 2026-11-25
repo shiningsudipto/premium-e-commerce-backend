@@ -26,6 +26,7 @@ export const queueNames = {
   affiliateTiers: "affiliate.evaluate-tiers",
   affiliateFraud: "affiliate.detect-fraud",
   scheduledReports: "reports.send-scheduled",
+  domainChecks: "domains.check",
 } as const;
 
 let boss: PgBoss | undefined;

@@ -37,6 +37,26 @@ const envSchema = z.object({
   APP_ENCRYPTION_KEY: z.string().refine((v) => Buffer.from(v, "base64").length === 32, "must be 32 bytes, base64-encoded"),
   MFA_ISSUER: z.string().default("Premium EC"),
 
+  // Hosted stores (SaaS). Each store runs as its own instance; these tell it its free address on
+  // the platform and where shoppers' own domains must point.
+  //   PLATFORM_DOMAIN + STORE_SLUG → the store's subdomain, e.g. rahim-fashion.shopkit.app
+  //   CUSTOM_DOMAIN_TARGET → the CNAME target for connected domains (default stores.<PLATFORM_DOMAIN>)
+  //   CUSTOM_DOMAIN_IPS → the A-record addresses for root domains (example.com can't use a CNAME)
+  // Unset (a single self-hosted store): the Domains page only connects custom domains, and links
+  // use STOREFRONT_URL until one is primary.
+  PLATFORM_DOMAIN: z
+    .string()
+    .regex(/^[a-z0-9.-]+(:\d+)?$/, "PLATFORM_DOMAIN is a bare host like shopkit.app")
+    .optional(),
+  STORE_SLUG: z
+    .string()
+    .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/, "STORE_SLUG is a DNS label like rahim-fashion")
+    .optional(),
+  CUSTOM_DOMAIN_TARGET: z.string().optional(),
+  CUSTOM_DOMAIN_IPS: csv,
+  // "http" only for local testing of the domain flow (lvh.me and friends)
+  DOMAIN_SCHEME: z.enum(["https", "http"]).default("https"),
+
   // storefront cache revalidation (worker → Next.js)
   STOREFRONT_REVALIDATE_URL: z.string().url().optional(),
   REVALIDATE_SECRET: z.string().optional(),

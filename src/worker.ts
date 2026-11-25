@@ -19,6 +19,7 @@ import { deliver, type DeliveryJob } from "./modules/webhooks/webhooks.service.j
 import { publishDueProducts } from "./modules/catalog/product.service.js";
 import { sendTemplatedEmail } from "./modules/notifications/notifications.service.js";
 import { expirePendingOrders } from "./modules/orders/orders.service.js";
+import { checkDueDomains } from "./modules/domains/domains.service.js";
 
 // Worker process (spec §3.8): outbox dispatch, event subscribers, queued jobs, schedules.
 async function main() {
@@ -84,6 +85,7 @@ async function main() {
     [queueNames.affiliateTiers, evaluateTiers, "affiliate tiers changed"],
     [queueNames.affiliateFraud, detectFraud, "affiliate fraud flags raised"],
     [queueNames.scheduledReports, sendDueReports, "scheduled reports sent"],
+    [queueNames.domainChecks, checkDueDomains, "domains connected"],
   ];
   for (const [queue, run, label] of scheduled) {
     await boss.work(queue, async () => {
@@ -117,6 +119,8 @@ async function main() {
   await boss.schedule(queueNames.scheduledReports, "5 * * * *");
   await boss.schedule(queueNames.expirePendingOrders, "*/5 * * * *");
   await boss.schedule(queueNames.cleanup, "17 * * * *");
+  // newly added domains go live within minutes of their DNS records appearing
+  await boss.schedule(queueNames.domainChecks, "*/5 * * * *");
 
   const stopDispatcher = startDispatcher(boss);
   logger.info({ subscribers: subscribers.map((s) => s.name) }, "worker started");
