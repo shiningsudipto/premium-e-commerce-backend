@@ -12,6 +12,7 @@ import { adminNewsletterRouter, storeNewsletterRouter } from "./modules/newslett
 import { workflowsRouter } from "./modules/workflows/workflows.routes.js";
 import { aiRouter } from "./modules/ai/ai.routes.js";
 import { adminDomainsRouter, storeDomainsRouter } from "./modules/domains/domains.routes.js";
+import { platformRouter } from "./modules/platform/platform.routes.js";
 import { adminAffiliatesRouter, adminAttributionRouter, affiliateDashboardRouter, storeAffiliateRouter } from "./modules/affiliates/affiliates.routes.js";
 import { adminPagesRouter, storePagesRouter } from "./modules/content/pages.routes.js";
 import { accountPrivacyRouter, adminPrivacyRouter } from "./modules/customers/privacy.routes.js";
@@ -57,6 +58,7 @@ export const routers: ApiRouter[] = [
   storeSessionRouter,
   storeConfigRouter,
   storeDomainsRouter,
+  platformRouter,
   storeMarketsRouter,
   storeCatalogRouter,
   searchRouter,

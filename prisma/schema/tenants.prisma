@@ -1,0 +1,23 @@
+enum TenantStatus {
+  PROVISIONING
+  ACTIVE
+  SUSPENDED
+}
+
+model StoreTenant {
+  id           String       @id @default(cuid())
+  slug         String       @unique
+  name         String
+  ownerEmail   String
+  plan         String       @default("starter")
+  subdomain    String       @unique
+  customDomain String?      @unique
+  databaseName String
+  status       TenantStatus @default(ACTIVE)
+  metadata     Json         @default("{}")
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([ownerEmail])
+  @@index([status])
+}
