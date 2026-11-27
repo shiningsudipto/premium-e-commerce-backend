@@ -21,7 +21,7 @@ export function collectRefs(blocks: unknown, refs: Refs = { mediaIds: new Set(),
     if (!raw || typeof raw !== "object") continue;
     const block = raw as Block;
     const p = (block.props ?? {}) as Record<string, unknown>;
-    for (const key of ["mediaId", "imageMediaId", "posterMediaId"]) {
+    for (const key of ["mediaId", "imageMediaId", "posterMediaId", "beforeImageMediaId", "afterImageMediaId"]) {
       const id = str(p[key]);
       if (id) refs.mediaIds.add(id);
     }

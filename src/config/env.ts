@@ -44,14 +44,14 @@ const envSchema = z.object({
   //   CUSTOM_DOMAIN_IPS → the A-record addresses for root domains (example.com can't use a CNAME)
   // Unset (a single self-hosted store): the Domains page only connects custom domains, and links
   // use STOREFRONT_URL until one is primary.
-  PLATFORM_DOMAIN: z
-    .string()
-    .regex(/^[a-z0-9.-]+(:\d+)?$/, "PLATFORM_DOMAIN is a bare host like shopkit.app")
-    .optional(),
-  STORE_SLUG: z
-    .string()
-    .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/, "STORE_SLUG is a DNS label like rahim-fashion")
-    .optional(),
+  PLATFORM_DOMAIN: z.preprocess(
+    (v) => (typeof v === "string" && !v.trim() ? undefined : v),
+    z.string().regex(/^[a-z0-9.-]+(:\d+)?$/, "PLATFORM_DOMAIN is a bare host like shopkit.app").optional(),
+  ),
+  STORE_SLUG: z.preprocess(
+    (v) => (typeof v === "string" && !v.trim() ? undefined : v),
+    z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/, "STORE_SLUG is a DNS label like rahim-fashion").optional(),
+  ),
   CUSTOM_DOMAIN_TARGET: z.string().optional(),
   CUSTOM_DOMAIN_IPS: csv,
   // "http" only for local testing of the domain flow (lvh.me and friends)
