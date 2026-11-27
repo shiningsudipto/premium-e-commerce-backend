@@ -31,6 +31,12 @@ export function collectRefs(blocks: unknown, refs: Refs = { mediaIds: new Set(),
         if (id) refs.mediaIds.add(id);
       }
     }
+    if (block.type === "customer_logos" && Array.isArray(p.logos)) {
+      for (const logo of p.logos) {
+        const id = str((logo as { imageMediaId?: unknown } | null)?.imageMediaId);
+        if (id) refs.mediaIds.add(id);
+      }
+    }
     if (block.type === "section_ref") {
       const handle = str(p.sectionHandle);
       if (handle) refs.sectionHandles.add(handle);

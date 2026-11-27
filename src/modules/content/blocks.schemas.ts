@@ -325,6 +325,72 @@ export const blockRegistry: Record<string, BlockDef> = {
       secondaryCtaLabel: "Copy the prompt",
     },
   },
+  customer_logos: {
+    label: "Customer Logos",
+    group: "marketing",
+    props: z.object({
+      kicker: z
+        .string()
+        .max(200)
+        .default("Trusted by over 2,500+ modern teams and ateliers worldwide")
+        .describe("Short centered kicker line naming social-proof intent"),
+      subline: z
+        .string()
+        .max(300)
+        .optional()
+        .describe("Optional small sub-line directly beneath the kicker on its own centered row"),
+      logos: z
+        .array(
+          z.object({
+            id: z.string().max(60).optional(),
+            name: z.string().max(100),
+            imageMediaId: mediaId.optional(),
+            imageUrl: href.optional(),
+            href: href.optional(),
+          }),
+        )
+        .max(12)
+        .optional()
+        .describe("List of partner marks. Defaults to six curated vector marks."),
+    }),
+    defaults: {
+      kicker: "Trusted by over 2,500+ modern teams and ateliers worldwide",
+    },
+  },
+  video_hero: {
+    label: "Video Hero",
+    group: "content",
+    props: z.object({
+      videoUrl: href.optional().describe("Autoplaying, looping MP4 or webm video link"),
+      posterMediaId: mediaId.optional().describe("Fallback poster image media ID"),
+      posterImageUrl: href.optional().describe("Fallback poster image URL"),
+      heading: z.string().max(200).default("Built for a lifetime of journeys."),
+      subheading: z
+        .string()
+        .max(1000)
+        .default(
+          "Every bag, briefcase, and wallet is handcrafted by master artisans in small batches from full-grain vegetable-tanned leather.",
+        ),
+      primaryCtaLabel: z.string().max(60).default("Shop the Collection"),
+      primaryCtaHref: href.default("/products"),
+      secondaryCtaLabel: z.string().max(60).default("Explore Our Craft"),
+      secondaryCtaHref: href.default("/pages/our-craft"),
+      align: z.enum(["left", "center"]).default("left"),
+      brandName: z.string().max(60).optional(),
+      showNav: z.boolean().default(true),
+    }),
+    defaults: {
+      heading: "Built for a lifetime of journeys.",
+      subheading:
+        "Every bag, briefcase, and wallet is handcrafted by master artisans in small batches from full-grain vegetable-tanned leather.",
+      primaryCtaLabel: "Shop the Collection",
+      primaryCtaHref: "/products",
+      secondaryCtaLabel: "Explore Our Craft",
+      secondaryCtaHref: "/pages/our-craft",
+      align: "left",
+      showNav: true,
+    },
+  },
   custom_html: {
     label: "Custom HTML",
     group: "advanced",
