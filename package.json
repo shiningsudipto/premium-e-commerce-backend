@@ -17,7 +17,7 @@
     "test:integration": "vitest run --project integration",
     "openapi": "tsx src/scripts/openapi.ts",
     "db:migrate": "prisma migrate deploy",
-    "db:seed": "prisma db seed",
+    "db:seed": "node dist/scripts/seed.js",
     "prisma:generate": "prisma generate",
     "prisma:studio": "prisma studio",
     "postinstall": "prisma generate",
@@ -76,5 +76,8 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "prisma": {
+    "seed": "node dist/scripts/seed.js"
   }
 }
