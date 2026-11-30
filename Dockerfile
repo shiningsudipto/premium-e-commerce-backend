@@ -5,7 +5,7 @@ RUN apk add --no-cache openssl libc6-compat
 
 WORKDIR /app
 COPY package.json package-lock.json* ./
-RUN npm install --legacy-peer-deps
+RUN npm install --ignore-scripts --legacy-peer-deps
 
 COPY . .
 RUN npx prisma generate
