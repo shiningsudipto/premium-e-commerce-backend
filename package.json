@@ -78,6 +78,7 @@
     "node": ">=22"
   },
   "prisma": {
+    "schema": "prisma/schema",
     "seed": "node dist/scripts/seed.js"
   }
 }
