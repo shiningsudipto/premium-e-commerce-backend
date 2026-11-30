@@ -266,5 +266,9 @@ export async function isServedHost(host: string): Promise<boolean> {
   } catch {
     return false;
   }
+  const platform = env.PLATFORM_DOMAIN ? hostOf(env.PLATFORM_DOMAIN).toLowerCase() : null;
+  if (platform && (hostname === platform || hostname.endsWith(`.${platform}`))) {
+    return true;
+  }
   return (await liveDomains()).hosts.includes(hostname);
 }
