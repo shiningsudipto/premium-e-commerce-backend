@@ -151,7 +151,7 @@ export const defaultRoles: DefaultRole[] = [
     audience: "STAFF",
     description: "Full control, including billing, roles, secrets, data export and payout approval.",
     permissions: [ALL],
-    mfaRequired: true,
+    mfaRequired: false,
     sessionTtlMinutes: 8 * 60,
   },
   {
@@ -159,7 +159,7 @@ export const defaultRoles: DefaultRole[] = [
     audience: "STAFF",
     description: "Runs the store day to day. Cannot manage Owners, billing or delete the store.",
     permissions: adminPermissions,
-    mfaRequired: true,
+    mfaRequired: false,
     sessionTtlMinutes: 8 * 60,
   },
   {
