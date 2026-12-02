@@ -114,9 +114,16 @@ export const blockRegistry: Record<string, BlockDef> = {
         .enum(["original", "portrait", "square", "landscape"])
         .default("original")
         .describe("Crop the image to a shape: original keeps it as uploaded; portrait is tall (4:5), landscape wide (16:9)."),
+      size: z
+        .enum(["full", "lg", "md", "sm", "xs"])
+        .default("full")
+        .describe("Display width preset (full = 100%, lg = 480px, md = 360px, sm = 240px, xs = 160px)."),
+      maxWidth: z.number().int().min(40).max(2000).optional().describe("Optional exact max width in px (overrides Size preset)."),
+      align: z.enum(["left", "center", "right"]).default("left").describe("Horizontal alignment when narrower than its container."),
+      fit: z.enum(["cover", "contain"]).default("cover").describe("Cover crops to fill the shape; contain shows the whole image."),
       captionStyle: z.enum(["below", "overlay"]).default("below").describe("Show the caption under the image, or small on the image (bottom left)."),
     }),
-    defaults: { shape: "original", captionStyle: "below" },
+    defaults: { shape: "original", size: "full", align: "left", fit: "cover", captionStyle: "below" },
   },
   video: {
     label: "Video",
@@ -284,6 +291,42 @@ export const blockRegistry: Record<string, BlockDef> = {
     }),
     defaults: { gap: "md", ratio: "equal", align: "top", stackOnMobile: true, reverseOnMobile: false },
     container: true,
+  },
+  section: {
+    label: "Section",
+    group: "layout",
+    props: z.object({
+      background: z.enum(["none", "tinted", "light", "dark"]).default("none"),
+      padding: z.enum(["none", "sm", "md", "lg"]).default("md"),
+      maxWidth: z.enum(["normal", "wide", "full"]).default("normal"),
+      gap: z.enum(["none", "sm", "md", "lg"]).default("md"),
+    }),
+    defaults: { background: "none", padding: "md", maxWidth: "normal", gap: "md" },
+    container: true,
+  },
+  column: {
+    label: "Column",
+    group: "layout",
+    props: z.object({
+      gap: z.enum(["none", "sm", "md", "lg"]).default("sm"),
+      align: z.enum(["left", "center", "right"]).default("left"),
+      background: z.enum(["none", "tinted", "light"]).default("none"),
+      padding: z.enum(["none", "sm", "md", "lg"]).default("none"),
+    }),
+    defaults: { gap: "sm", align: "left", background: "none", padding: "none" },
+    container: true,
+  },
+  button: {
+    label: "Button / Link",
+    group: "content",
+    props: z.object({
+      label: z.string().max(60).default("Learn more"),
+      href: href.default("/products"),
+      style: z.enum(["primary", "secondary", "link"]).default("primary"),
+      size: z.enum(["md", "lg"]).default("md"),
+      align: z.enum(["left", "center", "right"]).default("left"),
+    }),
+    defaults: { label: "Learn more", href: "/products", style: "primary", size: "md", align: "left" },
   },
   spacer: { label: "Spacer", group: "layout", props: z.object({ size: z.enum(["sm", "md", "lg", "xl"]).default("md") }), defaults: { size: "md" } },
   section_ref: {

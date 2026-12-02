@@ -248,6 +248,58 @@ export const settingsRegistry = defineSettings({
     permission: "settings.write",
     description: "Only customers who bought the product can review it.",
   },
+
+  // ── Footer (storefront) ──
+  "footer.logo_url": {
+    schema: z.string().trim().max(500),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Optional footer logo image URL. Leave empty to use the default store mark.",
+  },
+  "footer.brand_blurb": {
+    schema: z.string().trim().max(500),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Short brand description shown in the footer. Leave empty for the default text.",
+  },
+  "footer.brand_tagline": {
+    schema: z.string().trim().max(200),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Short tagline shown next to the copyright line. Leave empty for the default text.",
+  },
+  "footer.address": {
+    schema: z.string().trim().max(400),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Store address or contact line displayed in the footer.",
+  },
+  "footer.payment_marks": {
+    schema: z.array(z.string().trim().min(1).max(40)).max(12),
+    default: [],
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Payment method badges shown in the footer. Leave empty for defaults.",
+  },
+  "footer.socials": {
+    schema: z
+      .array(
+        z.object({
+          label: z.string().trim().min(1).max(40),
+          icon: z.enum(["camera", "chat", "play", "globe"]),
+          url: z.string().trim().url().max(300),
+        }),
+      )
+      .max(10),
+    default: [],
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Social links shown in the footer. Leave empty for defaults.",
+  },
   "reviews.request_delay_days": {
     schema: z.number().int().min(0).max(90),
     default: 7,
