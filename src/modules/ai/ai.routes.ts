@@ -5,6 +5,7 @@ import * as ai from "./ai.service.js";
 
 const keyView = z.object({
   id: z.string(),
+  provider: z.string(),
   name: z.string(),
   last4: z.string(),
   lastUsedAt: z.date().nullable(),
@@ -27,11 +28,15 @@ export const aiRouter = new ApiRouter("/v1/admin/ai", "AI")
   .route({
     method: "post",
     path: "/keys",
-    summary: "Add a Gemini API key (checked with Google, then stored encrypted)",
+    summary: "Add an AI API key (Gemini or TokenHarbor, checked then stored encrypted)",
     auth: "admin",
     permission: "settings.secrets.write",
     status: 201,
-    body: z.object({ name: z.string().trim().min(1).max(60), key: z.string().trim().min(20).max(200) }),
+    body: z.object({
+      provider: z.enum(["gemini", "tokenharbor"]).default("gemini"),
+      name: z.string().trim().min(1).max(60),
+      key: z.string().trim().min(10).max(200),
+    }),
     response: keyView,
     handler: ({ actor, body }) => ai.addKey(actor!, body),
   })
@@ -56,7 +61,7 @@ export const aiRouter = new ApiRouter("/v1/admin/ai", "AI")
     response: z.object({
       models: z.array(z.object({ id: z.string(), name: z.string(), description: z.string().optional() })),
       defaultModel: z.string(),
-      keys: z.array(z.object({ id: z.string(), name: z.string(), last4: z.string(), failing: z.boolean() })),
+      keys: z.array(z.object({ id: z.string(), provider: z.string(), name: z.string(), last4: z.string(), failing: z.boolean() })),
     }),
     handler: () => ai.listModels(),
   });

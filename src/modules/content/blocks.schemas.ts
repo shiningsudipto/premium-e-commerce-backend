@@ -189,6 +189,60 @@ export const blockRegistry: Record<string, BlockDef> = {
     }),
     defaults: { source: "collection", columns: 4, rows: 2, limit: 8 },
   },
+  blog_grid: {
+    label: "Blog grid",
+    group: "content",
+    props: z.object({
+      title: z.string().max(200).optional(),
+      subtitle: z.string().max(300).optional().describe("A short line under the title."),
+      source: z
+        .enum(["latest", "category", "all"])
+        .default("latest")
+        .describe("Latest posts, posts from a specific category, or all posts."),
+      cardStyle: z
+        .enum(["editorial", "tinted", "frameless", "overlay", "typographic", "headline_first"])
+        .default("editorial")
+        .describe("Card design: Classic Editorial, Tinted Digest, Frameless, Image Overlay, Typographic (no image), or Headline-First."),
+      category: z.string().max(80).optional().describe("Category name when Source is 'category'."),
+      columns: z
+        .number()
+        .int()
+        .min(1)
+        .max(4)
+        .default(3)
+        .describe("How many blog cards per row on desktop (1 to 4)."),
+      rows: z
+        .number()
+        .int()
+        .min(1)
+        .max(8)
+        .default(1)
+        .describe("How many rows to show (columns × rows = total posts)."),
+      showExcerpt: z.boolean().default(true),
+      showDate: z.boolean().default(true),
+      showAuthor: z.boolean().default(true),
+      showCategory: z.boolean().default(true),
+      showReadMore: z.boolean().default(true),
+      showViewAll: z.boolean().default(true).describe("Show a 'View all' link to the blog page."),
+      titleColor: z.string().max(40).optional().describe("Section heading color (hex, e.g. #1F1A17)."),
+      cardTitleColor: z.string().max(40).optional().describe("Blog card title color (hex). Leave empty for the card style default."),
+      cardTitleSize: z.enum(["sm", "md", "lg"]).default("md").describe("Card title font size (sm=18px, md=22px, lg=26px)."),
+    }),
+    defaults: {
+      title: "From our blog",
+      source: "latest",
+      cardStyle: "editorial",
+      columns: 3,
+      rows: 1,
+      showExcerpt: true,
+      showDate: true,
+      showAuthor: true,
+      showCategory: true,
+      showReadMore: true,
+      showViewAll: true,
+      cardTitleSize: "md",
+    },
+  },
   collection_list: {
     label: "Collection list",
     group: "commerce",
@@ -299,9 +353,21 @@ export const blockRegistry: Record<string, BlockDef> = {
       background: z.enum(["none", "tinted", "light", "dark"]).default("none"),
       padding: z.enum(["none", "sm", "md", "lg"]).default("md"),
       maxWidth: z.enum(["normal", "wide", "full"]).default("normal"),
+      contentWidth: z
+        .number()
+        .int()
+        .min(10)
+        .max(1600)
+        .optional()
+        .describe("Custom inner content width (10–100% or 320–1600px). Overrides Max width when set."),
+      contentWidthUnit: z.enum(["px", "%"]).default("px").describe("Unit for Content width (px or %)."),
+      align: z
+        .enum(["left", "center", "right"])
+        .default("center")
+        .describe("Horizontal placement of the section content when narrowed."),
       gap: z.enum(["none", "sm", "md", "lg"]).default("md"),
     }),
-    defaults: { background: "none", padding: "md", maxWidth: "normal", gap: "md" },
+    defaults: { background: "none", padding: "md", maxWidth: "normal", contentWidthUnit: "px", align: "center", gap: "md" },
     container: true,
   },
   column: {
@@ -320,15 +386,54 @@ export const blockRegistry: Record<string, BlockDef> = {
     label: "Button / Link",
     group: "content",
     props: z.object({
-      label: z.string().max(60).default("Learn more"),
+      label: z.string().max(60).default("Click Here"),
       href: href.default("/products"),
-      style: z.enum(["primary", "secondary", "link"]).default("primary"),
-      size: z.enum(["md", "lg"]).default("md"),
+      variant: z
+        .enum(["primary", "secondary", "tonal", "ghost", "pill", "underline", "charcoal", "custom"])
+        .default("primary")
+        .describe("Preset button style, or 'custom' to build from your own colors and borders."),
+      size: z.enum(["sm", "md", "lg"]).default("md"),
       align: z.enum(["left", "center", "right"]).default("left"),
+      showArrow: z.boolean().default(true).describe("Show trailing → arrow."),
+      radius: z
+        .enum(["none", "sm", "md", "lg", "full", "custom"])
+        .default("md")
+        .describe("Corner radius preset (none=0, sm=4px, md=8px, lg=16px, full=pill, custom=px below)."),
+      customRadiusPx: z.number().int().min(0).max(999).optional().describe("Exact corner radius in px (used when Radius is 'custom')."),
+      bgColor: z.string().max(40).optional().describe("Background color (hex, e.g. #4D0F28)."),
+      textColor: z.string().max(40).optional().describe("Text color (hex, e.g. #FFFFFF)."),
+      hoverBgColor: z.string().max(40).optional().describe("Hover background color (hex, e.g. #3D021C)."),
+      hoverTextColor: z.string().max(40).optional().describe("Hover text color (hex)."),
+      borderWidth: z.number().int().min(0).max(12).optional().describe("Border thickness in px (e.g. 1 or 2)."),
+      borderStyle: z.enum(["solid", "dashed", "none"]).default("solid"),
+      borderColor: z.string().max(40).optional().describe("Border color (hex, e.g. #E6DFD5)."),
+      hoverBorderColor: z.string().max(40).optional().describe("Hover border color (hex, e.g. #4D0F28)."),
     }),
-    defaults: { label: "Learn more", href: "/products", style: "primary", size: "md", align: "left" },
+    defaults: {
+      label: "Click Here",
+      href: "/products",
+      variant: "primary",
+      size: "md",
+      align: "left",
+      showArrow: true,
+      radius: "md",
+      borderStyle: "solid",
+    },
   },
   spacer: { label: "Spacer", group: "layout", props: z.object({ size: z.enum(["sm", "md", "lg", "xl"]).default("md") }), defaults: { size: "md" } },
+  divider: {
+    label: "Divider / Line",
+    group: "layout",
+    props: z.object({
+      style: z.enum(["solid", "dashed", "dotted"]).default("solid"),
+      thickness: z.number().int().min(1).max(12).default(1).describe("Line thickness in px (1–12)."),
+      width: z.enum(["100%", "75%", "50%", "25%"]).default("100%"),
+      align: z.enum(["left", "center", "right"]).default("center"),
+      color: z.string().max(40).optional().describe("Line color (hex, e.g. #E6DFD5)."),
+      spacing: z.enum(["none", "sm", "md", "lg"]).default("md").describe("Vertical spacing above and below the line."),
+    }),
+    defaults: { style: "solid", thickness: 1, width: "100%", align: "center", spacing: "md" },
+  },
   section_ref: {
     label: "Global section",
     group: "layout",

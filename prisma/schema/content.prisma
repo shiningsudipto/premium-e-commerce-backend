@@ -103,3 +103,26 @@ model ContentTranslation {
   @@unique([entityType, entityId, locale])
   @@index([locale, entityType])
 }
+
+model BlogPost {
+  id                 String     @id @default(cuid())
+  slug               String     @unique
+  title              String
+  excerpt            String     @default("")
+  // ProseMirror / TipTap JSON document
+  content            Json       @default("{}")
+  coverImageMediaId  String?
+  authorName         String     @default("")
+  category           String     @default("")
+  tags               String[]   @default([])
+  status             PageStatus @default(DRAFT)
+  publishedAt        DateTime?
+  readingTimeMinutes Int        @default(1)
+  seo                Json       @default("{}")
+  version            Int        @default(0)
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  @@index([status, publishedAt])
+  @@index([category])
+}

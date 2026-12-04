@@ -119,3 +119,107 @@ export async function geminiModels(apiKey: string): Promise<GeminiModel[]> {
     .filter((m) => m.supportedGenerationMethods?.includes("generateContent"))
     .map((m) => ({ id: m.name.replace(/^models\//, ""), name: m.displayName ?? m.name, description: m.description }));
 }
+
+const TOKENHARBOR_ENDPOINT = "https://tokenharbor.ai/v1";
+export const TOKENHARBOR_DEFAULT_MODEL = "deepseek-v4.1-flash:free";
+
+function stripJsonFences(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.startsWith("```")) {
+    return trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  }
+  return trimmed;
+}
+
+export async function tokenharborModels(apiKey: string): Promise<GeminiModel[]> {
+  let res: Response;
+  try {
+    res = await fetch(`${TOKENHARBOR_ENDPOINT}/models`, {
+      headers: { authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw new DomainError("AI_FAILED", "Couldn't reach TokenHarbor to check the key; try again");
+  }
+  if (res.status === 401 || res.status === 403) {
+    throw new DomainError("VALIDATION_FAILED", "TokenHarbor refused this key; check it was copied in full", {
+      fieldErrors: { key: ["TokenHarbor refused this key. Check it was copied in full."] },
+    });
+  }
+  const json = (await res.json().catch(() => null)) as { data?: { id: string; owned_by?: string }[] } | null;
+  if (!res.ok) {
+    throw new DomainError("VALIDATION_FAILED", "TokenHarbor refused this key", {
+      fieldErrors: { key: ["TokenHarbor refused this key."] },
+    });
+  }
+  const list = (json?.data ?? []).map((m) => ({
+    id: m.id,
+    name: m.id,
+    description: m.owned_by ? `TokenHarbor · ${m.owned_by}` : "TokenHarbor",
+  }));
+  if (!list.some((m) => m.id === TOKENHARBOR_DEFAULT_MODEL)) {
+    list.unshift({ id: TOKENHARBOR_DEFAULT_MODEL, name: TOKENHARBOR_DEFAULT_MODEL, description: "TokenHarbor · default" });
+  }
+  return list;
+}
+
+export async function tokenharborGenerate(model: string, apiKey: string, req: AiRequest, timeoutMs: number): Promise<AiResult> {
+  const userContent = req.images?.length
+    ? [
+        { type: "text", text: req.prompt },
+        ...req.images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mimeType};base64,${i.data}` } })),
+      ]
+    : req.prompt;
+
+  const systemContent = `${req.system}\n\nRespond ONLY with valid JSON (no markdown code fences) matching this JSON schema:\n${JSON.stringify(req.schema)}`;
+
+  let res: Response;
+  try {
+    res = await fetch(`${TOKENHARBOR_ENDPOINT}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: req.temperature ?? 0.6,
+        messages: [
+          { role: "system", content: systemContent },
+          { role: "user", content: userContent },
+        ],
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    logger.warn({ model, err: (err as Error).message }, "tokenharbor request failed");
+    return { ok: false, kind: "busy", error: new DomainError("AI_FAILED", "TokenHarbor didn't respond; try again") };
+  }
+
+  const json = (await res.json().catch(() => null)) as {
+    choices?: { message?: { content?: string } }[];
+    error?: { message?: string };
+  } | null;
+
+  if (!res.ok || !json) {
+    logger.warn({ model, status: res.status, error: json?.error?.message }, "tokenharbor error");
+    if (res.status === 429) {
+      return { ok: false, kind: "quota", error: new DomainError("RATE_LIMITED", "TokenHarbor key is rate limited; try again or use another key") };
+    }
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, kind: "key", error: new DomainError("AI_FAILED", "TokenHarbor key was refused; check Integrations") };
+    }
+    if (res.status === 404 || res.status >= 500) {
+      return { ok: false, kind: "busy", error: new DomainError("AI_FAILED", "The TokenHarbor model is busy or unavailable; try another model") };
+    }
+    return { ok: false, kind: "fatal", error: new DomainError("AI_FAILED", json?.error?.message ?? "TokenHarbor refused the request") };
+  }
+
+  const text = json.choices?.[0]?.message?.content ?? "";
+  try {
+    return { ok: true, value: JSON.parse(stripJsonFences(text)) };
+  } catch {
+    logger.warn({ model }, "tokenharbor returned non-JSON output");
+    return { ok: false, kind: "busy", error: new DomainError("AI_FAILED", "TokenHarbor returned unreadable JSON; try again") };
+  }
+}

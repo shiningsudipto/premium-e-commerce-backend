@@ -15,6 +15,7 @@ import { adminDomainsRouter, storeDomainsRouter } from "./modules/domains/domain
 import { platformRouter } from "./modules/platform/platform.routes.js";
 import { adminAffiliatesRouter, adminAttributionRouter, affiliateDashboardRouter, storeAffiliateRouter } from "./modules/affiliates/affiliates.routes.js";
 import { adminPagesRouter, storePagesRouter } from "./modules/content/pages.routes.js";
+import { adminBlogRouter, storeBlogRouter } from "./modules/blog/blog.routes.js";
 import { accountPrivacyRouter, adminPrivacyRouter } from "./modules/customers/privacy.routes.js";
 import { dataJobsRouter } from "./modules/data-jobs/data-jobs.routes.js";
 import { promotionsRouter } from "./modules/promotions/promotions.routes.js";
@@ -68,6 +69,7 @@ export const routers: ApiRouter[] = [
   storeOrdersRouter,
   storeContentRouter,
   storePagesRouter,
+  storeBlogRouter,
   storeThemeRouter,
   storeReviewsRouter,
   storeReturnsRouter,
@@ -99,6 +101,7 @@ export const routers: ApiRouter[] = [
   notificationsRouter,
   adminContentRouter,
   adminPagesRouter,
+  adminBlogRouter,
   adminThemesRouter,
   promotionsRouter,
   adminAffiliatesRouter,
