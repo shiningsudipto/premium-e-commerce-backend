@@ -180,7 +180,7 @@ export function translatePage<P extends { title: string; seo: unknown; blocks: u
 // settings, numbers, the tree itself) always comes from the English page. "items[].question" means
 // that prop of every item in the `items` list.
 export const BLOCK_TEXT: Record<string, string[]> = {
-  hero: ["heading", "subheading", "ctaLabel"],
+  hero: ["eyebrow", "badge", "heading", "subheading", "ctaLabel", "secondaryCtaLabel", "highlights[].value", "highlights[].label"],
   heading_text: ["eyebrow", "heading", "headingAccent", "body", "ctaLabel"],
   content_stack: ["elements[].text", "elements[].author", "elements[].label", "elements[].rows[].label", "elements[].rows[].value"],
   rich_text: ["document"],
@@ -191,10 +191,10 @@ export const BLOCK_TEXT: Record<string, string[]> = {
   recommendations: ["title"],
   testimonial: ["items[].quote", "items[].author"],
   faq: ["title", "items[].question", "items[].answer"],
-  countdown: ["heading"],
+  countdown: ["eyebrow", "heading", "ctaLabel"],
   newsletter: ["heading", "body", "buttonLabel", "submitLabel"],
   tabs: ["items[].title", "items[].content"],
-  accordion: ["items[].title", "items[].content"],
+  accordion: ["title", "items[].title", "items[].content"],
 };
 
 type BlockNode = { id?: unknown; type?: unknown; props?: Record<string, unknown>; children?: unknown };

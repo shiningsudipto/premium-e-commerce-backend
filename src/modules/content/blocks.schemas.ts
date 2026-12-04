@@ -24,14 +24,31 @@ export const blockRegistry: Record<string, BlockDef> = {
     label: "Hero",
     group: "content",
     props: z.object({
+      style: z
+        .enum(["split", "overlay", "centered", "bento", "asymmetric", "architectural", "classic"])
+        .default("split")
+        .describe(
+          "Hero layout: Editorial Split, Full-Bleed Overlay, Tinted Centered, Bento Grid, Asymmetric Spotlight, Architectural 50/50, or Classic.",
+        ),
+      eyebrow: z.string().max(80).optional().describe("Small uppercase label above the heading (e.g. Autumn / Winter 2026)."),
+      badge: z.string().max(60).optional().describe("Optional secondary label on the top-right in Bento style (e.g. Winter 2026)."),
       heading: z.string().max(200),
       subheading: z.string().max(500).optional(),
       imageMediaId: mediaId.optional(),
+      showcaseImage2MediaId: mediaId.optional().describe("Optional second image for the Tinted Centered 3-image strip."),
+      showcaseImage3MediaId: mediaId.optional().describe("Optional third image for the Tinted Centered 3-image strip."),
       ctaLabel: z.string().max(60).optional(),
       ctaHref: href.optional(),
+      secondaryCtaLabel: z.string().max(60).optional().describe("Optional secondary button or link label (Split, Overlay, Asymmetric)."),
+      secondaryCtaHref: href.optional().describe("Destination for the secondary button or link."),
+      highlights: z
+        .array(z.object({ value: z.string().max(40), label: z.string().max(80) }))
+        .max(3)
+        .optional()
+        .describe("Optional stats/specs (2 cards for Bento, up to 3 numbered items for Architectural)."),
       align: z.enum(["left", "center", "right"]).default("center"),
     }),
-    defaults: { heading: "Headline", align: "center" },
+    defaults: { heading: "Headline", style: "split", align: "center" },
   },
   // a text column or section: small label, big heading with an optional italic accent line,
   // paragraphs and a button (e.g. the left side of a "text + image" layout)
@@ -64,8 +81,16 @@ export const blockRegistry: Record<string, BlockDef> = {
             kind: z.enum(["eyebrow", "heading", "text", "quote", "details", "button"]),
             // eyebrow, heading (*words* in stars are accented; new lines break), text, quote
             text: z.string().max(3000).optional(),
-            // heading size
-            size: z.enum(["xl", "lg", "md"]).optional(),
+            // HTML tag for heading, text, or eyebrow
+            tag: z.enum(["p", "h1", "h2", "h3", "h4"]).optional().describe("HTML tag (p, h1, h2, h3, h4)."),
+            // text sizing
+            size: z.enum(["xl", "lg", "md", "sm", "xs"]).optional().describe("Text size (xl, lg, md, sm, xs)."),
+            // font style and color
+            fontStyle: z
+              .enum(["default", "serif", "sans", "italic", "mono"])
+              .optional()
+              .describe("Font style override for this item."),
+            color: z.string().max(40).optional().describe("Text color override (hex, e.g. #1F1A17)."),
             // text style: normal, muted, or a small note
             tone: z.enum(["normal", "muted", "note"]).optional(),
             // quote attribution
@@ -88,11 +113,22 @@ export const blockRegistry: Record<string, BlockDef> = {
         .enum(["none", "tinted", "light"])
         .default("none")
         .describe("Plain, or a card: tinted (warm colour) or light, both with a fine dashed inner border."),
-      align: z.enum(["left", "center"]).default("left").describe("Text alignment."),
+      align: z.enum(["left", "center", "right"]).default("left").describe("Text alignment."),
+      width: z
+        .enum(["narrow", "medium", "wide", "full"])
+        .default("medium")
+        .describe("Section width: narrow (448px), medium (640px), wide (896px), or full."),
+      fontStyle: z
+        .enum(["default", "serif", "sans", "italic", "mono"])
+        .default("default")
+        .describe("Section font style."),
+      color: z.string().max(40).optional().describe("Section text color (hex, e.g. #1F1A17)."),
     }),
     defaults: {
       background: "none",
       align: "left",
+      width: "medium",
+      fontStyle: "default",
       elements: [
         { kind: "eyebrow", text: "About us" },
         { kind: "heading", text: "Fewer things,\n*made properly.*", size: "xl" },
@@ -178,6 +214,10 @@ export const blockRegistry: Record<string, BlockDef> = {
       title: z.string().max(200).optional(),
       subtitle: z.string().max(300).optional().describe("A short line under the title."),
       source: z.enum(["collection", "category", "products"]),
+      cardStyle: z
+        .enum(["default", "editorial", "framed", "merchandising", "quick_select", "tinted_pill", "overlay"])
+        .default("default")
+        .describe("Product card design: Storefront Default, Classic Editorial, Atelier Framed, Merchandising + Swatches, Quick-Action, Tinted + Pill, or Image Overlay."),
       // the collection or category handle (source collection / category)
       ref: z.string().max(200).optional(),
       productIds: z.array(z.string()).max(48).optional(),
@@ -187,7 +227,7 @@ export const blockRegistry: Record<string, BlockDef> = {
       rows: z.number().int().min(1).max(8).optional(),
       limit: z.number().int().min(1).max(48).default(8),
     }),
-    defaults: { source: "collection", columns: 4, rows: 2, limit: 8 },
+    defaults: { source: "collection", cardStyle: "default", columns: 4, rows: 2, limit: 8 },
   },
   blog_grid: {
     label: "Blog grid",
@@ -273,23 +313,24 @@ export const blockRegistry: Record<string, BlockDef> = {
     }),
     defaults: { items: [] },
   },
-  faq: {
-    label: "FAQ",
-    group: "content",
-    props: z.object({
-      title: z.string().max(200).optional(),
-      items: z
-        .array(z.object({ question: z.string().max(300), answer: richText }))
-        .min(1)
-        .max(50),
-    }),
-    defaults: { items: [] },
-  },
   countdown: {
     label: "Countdown",
     group: "marketing",
-    props: z.object({ heading: z.string().max(200), endsAt: z.iso.datetime(), hideWhenDone: z.boolean().default(true) }),
-    defaults: { heading: "Sale ends in", hideWhenDone: true },
+    props: z.object({
+      style: z
+        .enum(["boxed", "tinted", "burgundy", "arc_rings", "dotted_rings", "classic"])
+        .default("boxed")
+        .describe(
+          "Visual style: Boxed Tiles, Minimalist Tinted, Deep Burgundy, Circular Arc Rings, Dotted Ring Dial, or Classic.",
+        ),
+      eyebrow: z.string().max(80).optional().describe("Small uppercase label above the heading (e.g. Atelier Release)."),
+      heading: z.string().max(200),
+      endsAt: z.iso.datetime(),
+      ctaLabel: z.string().max(60).optional().describe("Optional button or link label (e.g. Notify Me, Shop Archive →)."),
+      ctaHref: href.optional().describe("Optional destination URL for the button or link."),
+      hideWhenDone: z.boolean().default(true),
+    }),
+    defaults: { heading: "Sale ends in", style: "boxed", hideWhenDone: true },
   },
   newsletter: {
     label: "Newsletter sign-up",
@@ -319,13 +360,18 @@ export const blockRegistry: Record<string, BlockDef> = {
     label: "Accordion",
     group: "layout",
     props: z.object({
+      title: z.string().max(200).optional(),
+      style: z
+        .enum(["hairline", "outlined", "filled"])
+        .default("hairline")
+        .describe("Visual style: Minimalist Hairline, Carded Separated, or Tinted Numbered."),
       items: z
         .array(z.object({ title: z.string().max(200), content: richText }))
         .min(1)
-        .max(30),
+        .max(50),
       allowMultiple: z.boolean().default(false),
     }),
-    defaults: { items: [], allowMultiple: false },
+    defaults: { items: [], style: "hairline", allowMultiple: false },
   },
   columns: {
     label: "Columns",
