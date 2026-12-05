@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { env } from "../../config/env.js";
+import { hashPassword } from "../../core/crypto.js";
 import { DomainError } from "../../core/errors.js";
 import { logger } from "../../core/logger.js";
+import { defaultRoles, SYSTEM_ROLE } from "../../core/permissions.js";
 import { prisma } from "../../lib/prisma.js";
 
 // Common reserved subdomains and platform paths
@@ -107,6 +109,7 @@ export const PLATFORM_PLANS = [
     period: "month",
     popular: false,
     maxProducts: 50,
+    maxBlogs: 10,
     features: [
       "1 Store Market (Bangladesh or International)",
       "Up to 50 Products & Collections",
@@ -125,6 +128,7 @@ export const PLATFORM_PLANS = [
     period: "month",
     popular: true,
     maxProducts: 100,
+    maxBlogs: 50,
     features: [
       "Custom Domain Connection (e.g. yourbrand.com)",
       "Up to 100 Products & Inventory",
@@ -144,6 +148,7 @@ export const PLATFORM_PLANS = [
     period: "month",
     popular: false,
     maxProducts: -1,
+    maxBlogs: -1,
     features: [
       "Everything in Growth",
       "Multiple International Markets & Currencies",
@@ -226,7 +231,8 @@ export async function provisionStoreTenant(input: ProvisionInput) {
   }
 
   const storeName = input.name?.trim() || slug.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  const plan = input.plan && PLATFORM_PLANS.some((p) => p.id === input.plan) ? input.plan : "growth";
+  const availablePlans = await getPlatformPlans();
+  const plan = input.plan && availablePlans.some((p) => p.id === input.plan) ? input.plan : "growth";
   const baseDomain = platformDomain();
   const subdomain = `${slug}.${baseDomain}`;
   const scheme = env.DOMAIN_SCHEME ?? "https";
@@ -235,25 +241,63 @@ export async function provisionStoreTenant(input: ProvisionInput) {
 
   const databaseName = `pe_${slug.replace(/-/g, "_")}`;
   const password = input.ownerPassword || randomBytes(8).toString("base64url");
+  const passwordHash = await hashPassword(password);
 
   logger.info({ slug, storeName, email, plan }, "provisioning new SaaS store tenant");
 
-  // Record tenant in database registry
-  const tenant = await prisma.storeTenant.create({
-    data: {
-      slug,
-      name: storeName,
-      ownerEmail: email,
-      plan,
-      subdomain,
-      databaseName,
-      status: "ACTIVE",
-      metadata: {
-        provisionedVia: "platform_signup",
-        currency: "BDT",
-        market: "bd",
+  // Record tenant in database registry and ensure an owner AdminUser exists for login
+  const tenant = await prisma.$transaction(async (tx) => {
+    const created = await tx.storeTenant.create({
+      data: {
+        slug,
+        name: storeName,
+        ownerEmail: email,
+        plan,
+        subdomain,
+        databaseName,
+        status: "ACTIVE",
+        metadata: {
+          provisionedVia: "platform_signup",
+          currency: "BDT",
+          market: "bd",
+        },
       },
-    },
+    });
+
+    const ownerDef = defaultRoles.find((r) => r.name === SYSTEM_ROLE.owner) ?? {
+      name: SYSTEM_ROLE.owner,
+      audience: "STAFF" as const,
+      description: "Full access to store settings, staff, and billing",
+      permissions: ["*"],
+      mfaRequired: false,
+    };
+    const ownerRole = await tx.role.upsert({
+      where: { name: SYSTEM_ROLE.owner },
+      create: { ...ownerDef, isSystem: true },
+      update: {},
+    });
+
+    const existingAdmin = await tx.adminUser.findUnique({ where: { email } });
+    if (existingAdmin) {
+      if (input.ownerPassword) {
+        await tx.adminUser.update({
+          where: { id: existingAdmin.id },
+          data: { passwordHash, status: "ACTIVE" },
+        });
+      }
+    } else {
+      await tx.adminUser.create({
+        data: {
+          email,
+          name: storeName,
+          passwordHash,
+          status: "ACTIVE",
+          roles: { create: { roleId: ownerRole.id } },
+        },
+      });
+    }
+
+    return created;
   });
 
   return {
@@ -270,18 +314,354 @@ export async function provisionStoreTenant(input: ProvisionInput) {
   };
 }
 
-export async function listTenants() {
-  return prisma.storeTenant.findMany({
-    orderBy: { createdAt: "desc" },
-    select: {
-      id: true,
-      slug: true,
-      name: true,
-      plan: true,
-      subdomain: true,
-      customDomain: true,
-      status: true,
-      createdAt: true,
-    },
+export type PlatformPlan = (typeof PLATFORM_PLANS)[number];
+
+const PLANS_SETTING_KEY = "platform.plans";
+
+export async function getPlatformPlans(): Promise<PlatformPlan[]> {
+  try {
+    const row = await prisma.setting.findUnique({
+      where: { key_scope_scopeId: { key: PLANS_SETTING_KEY, scope: "GLOBAL", scopeId: "" } },
+    });
+    if (row && Array.isArray(row.value) && row.value.length > 0) {
+      return (row.value as Array<Partial<PlatformPlan> & { id: string }>).map((saved) => {
+        const fallback = PLATFORM_PLANS.find((d) => d.id === saved.id) ?? PLATFORM_PLANS[0]!;
+        return {
+          ...fallback,
+          ...saved,
+          maxBlogs: typeof saved.maxBlogs === "number" ? saved.maxBlogs : fallback.maxBlogs,
+          features: Array.isArray(saved.features) ? saved.features : [...fallback.features],
+        };
+      });
+    }
+  } catch (err: any) {
+    logger.warn({ err: err?.message }, "failed to load platform plans from settings; using defaults");
+  }
+  return PLATFORM_PLANS.map((p) => ({ ...p, features: [...p.features] }));
+}
+
+export type UpdatePlanInput = {
+  name?: string;
+  tagline?: string;
+  priceBdt?: number;
+  priceUsd?: number;
+  popular?: boolean;
+  maxProducts?: number;
+  maxBlogs?: number;
+  features?: string[];
+};
+
+export async function updatePlatformPlan(id: string, patch: UpdatePlanInput): Promise<PlatformPlan> {
+  const plans = await getPlatformPlans();
+  const idx = plans.findIndex((p) => p.id === id);
+  if (idx === -1) throw new DomainError("NOT_FOUND", `Plan '${id}' not found`);
+  const current = plans[idx]!;
+  const updated: PlatformPlan = {
+    ...current,
+    ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+    ...(patch.tagline !== undefined ? { tagline: patch.tagline.trim() } : {}),
+    ...(patch.priceBdt !== undefined ? { priceBdt: patch.priceBdt } : {}),
+    ...(patch.priceUsd !== undefined ? { priceUsd: patch.priceUsd } : {}),
+    ...(patch.popular !== undefined ? { popular: patch.popular } : {}),
+    ...(patch.maxProducts !== undefined ? { maxProducts: patch.maxProducts } : {}),
+    ...(patch.maxBlogs !== undefined ? { maxBlogs: patch.maxBlogs } : {}),
+    ...(patch.features !== undefined ? { features: patch.features.map((f) => f.trim()).filter(Boolean) } : {}),
+  };
+  const next = plans.map((p, i) => (i === idx ? updated : patch.popular ? { ...p, popular: false } : p));
+  await prisma.setting.upsert({
+    where: { key_scope_scopeId: { key: PLANS_SETTING_KEY, scope: "GLOBAL", scopeId: "" } },
+    create: { key: PLANS_SETTING_KEY, scope: "GLOBAL", scopeId: "", value: next },
+    update: { value: next, version: { increment: 1 } },
   });
+  return updated;
+}
+
+export async function getPlatformOverview() {
+  const [
+    tenants,
+    totalProducts,
+    activeProducts,
+    draftProducts,
+    totalCategories,
+    totalCollections,
+    totalBlogPosts,
+    publishedBlogPosts,
+    totalPages,
+    totalOrders,
+    totalCustomers,
+  ] = await Promise.all([
+    prisma.storeTenant.findMany({ select: { status: true, plan: true } }),
+    prisma.product.count({ where: { archivedAt: null } }),
+    prisma.product.count({ where: { archivedAt: null, status: "ACTIVE" } }),
+    prisma.product.count({ where: { archivedAt: null, status: "DRAFT" } }),
+    prisma.category.count(),
+    prisma.collection.count(),
+    prisma.blogPost.count(),
+    prisma.blogPost.count({ where: { status: "ACTIVE" } }),
+    prisma.page.count(),
+    prisma.order.count(),
+    prisma.customer.count({ where: { archivedAt: null } }),
+  ]);
+
+  const byPlan: Record<string, number> = {};
+  let active = 0;
+  let suspended = 0;
+  let provisioning = 0;
+  for (const t of tenants) {
+    byPlan[t.plan] = (byPlan[t.plan] ?? 0) + 1;
+    if (t.status === "ACTIVE") active += 1;
+    else if (t.status === "SUSPENDED") suspended += 1;
+    else if (t.status === "PROVISIONING") provisioning += 1;
+  }
+
+  return {
+    subscribers: {
+      total: tenants.length,
+      active,
+      suspended,
+      provisioning,
+      byPlan,
+    },
+    catalog: {
+      totalProducts,
+      activeProducts,
+      draftProducts,
+      totalCategories,
+      totalCollections,
+    },
+    content: {
+      totalBlogPosts,
+      publishedBlogPosts,
+      totalPages,
+    },
+    commerce: {
+      totalOrders,
+      totalCustomers,
+    },
+  };
+}
+
+function readLimit(val: unknown): number | null {
+  return typeof val === "number" && Number.isInteger(val) && val >= -1 ? val : null;
+}
+
+function serializeTenant(
+  row: {
+    id: string;
+    slug: string;
+    name: string;
+    ownerEmail: string;
+    plan: string;
+    subdomain: string;
+    customDomain: string | null;
+    status: "PROVISIONING" | "ACTIVE" | "SUSPENDED";
+    metadata: unknown;
+    createdAt: Date;
+    updatedAt: Date;
+  },
+  plans: PlatformPlan[],
+) {
+  const meta = row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+    ? (row.metadata as Record<string, unknown>)
+    : {};
+  const planObj = plans.find((p) => p.id === row.plan) ?? plans[0]!;
+  const maxProducts = readLimit(meta.maxProducts);
+  const maxBlogs = readLimit(meta.maxBlogs);
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    ownerEmail: row.ownerEmail,
+    plan: row.plan,
+    subdomain: row.subdomain,
+    customDomain: row.customDomain,
+    status: row.status,
+    maxProducts,
+    maxBlogs,
+    effectiveMaxProducts: maxProducts ?? planObj.maxProducts,
+    effectiveMaxBlogs: maxBlogs ?? planObj.maxBlogs,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+export async function listTenants() {
+  const [rows, plans] = await Promise.all([
+    prisma.storeTenant.findMany({
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        ownerEmail: true,
+        plan: true,
+        subdomain: true,
+        customDomain: true,
+        status: true,
+        metadata: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    }),
+    getPlatformPlans(),
+  ]);
+  return rows.map((r) => serializeTenant(r, plans));
+}
+
+export async function updateTenant(
+  id: string,
+  patch: {
+    name?: string;
+    plan?: string;
+    status?: "PROVISIONING" | "ACTIVE" | "SUSPENDED";
+    customDomain?: string | null;
+    maxProducts?: number | null;
+    maxBlogs?: number | null;
+    ownerEmail?: string;
+    ownerPassword?: string;
+  },
+) {
+  const existing = await prisma.storeTenant.findUnique({ where: { id } });
+  if (!existing) throw new DomainError("NOT_FOUND", "Merchant store not found");
+  const plans = await getPlatformPlans();
+  if (patch.plan !== undefined && !plans.some((p) => p.id === patch.plan)) {
+    throw new DomainError("BAD_REQUEST", `Unknown plan '${patch.plan}'`);
+  }
+  const nextEmail = patch.ownerEmail !== undefined ? patch.ownerEmail.trim().toLowerCase() : undefined;
+  if (nextEmail !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+    throw new DomainError("BAD_REQUEST", "A valid email address is required");
+  }
+  const passwordHash =
+    patch.ownerPassword && patch.ownerPassword.trim() ? await hashPassword(patch.ownerPassword.trim()) : undefined;
+
+  const prevMeta =
+    existing.metadata && typeof existing.metadata === "object" && !Array.isArray(existing.metadata)
+      ? (existing.metadata as Record<string, unknown>)
+      : {};
+  const nextMeta: Record<string, unknown> = { ...prevMeta };
+  if (patch.maxProducts !== undefined) {
+    if (patch.maxProducts === null) delete nextMeta.maxProducts;
+    else nextMeta.maxProducts = patch.maxProducts;
+  }
+  if (patch.maxBlogs !== undefined) {
+    if (patch.maxBlogs === null) delete nextMeta.maxBlogs;
+    else nextMeta.maxBlogs = patch.maxBlogs;
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    if (nextEmail && nextEmail !== existing.ownerEmail.toLowerCase()) {
+      const taken = await tx.adminUser.findUnique({ where: { email: nextEmail } });
+      if (taken) {
+        throw new DomainError("CONFLICT", `Email '${nextEmail}' is already used by another admin account`);
+      }
+    }
+
+    const row = await tx.storeTenant.update({
+      where: { id },
+      data: {
+        ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+        ...(patch.plan !== undefined ? { plan: patch.plan } : {}),
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.customDomain !== undefined ? { customDomain: patch.customDomain?.trim() || null } : {}),
+        ...(nextEmail !== undefined ? { ownerEmail: nextEmail } : {}),
+        ...(patch.maxProducts !== undefined || patch.maxBlogs !== undefined ? { metadata: nextMeta as any } : {}),
+      },
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        ownerEmail: true,
+        plan: true,
+        subdomain: true,
+        customDomain: true,
+        status: true,
+        metadata: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    if (nextEmail !== undefined || passwordHash !== undefined) {
+      const currentAdmin = await tx.adminUser.findUnique({
+        where: { email: existing.ownerEmail.toLowerCase() },
+      });
+      if (currentAdmin) {
+        await tx.adminUser.update({
+          where: { id: currentAdmin.id },
+          data: {
+            ...(nextEmail !== undefined ? { email: nextEmail } : {}),
+            ...(passwordHash !== undefined ? { passwordHash, status: "ACTIVE" } : {}),
+          },
+        });
+      } else if (passwordHash) {
+        const ownerDef = defaultRoles.find((r) => r.name === SYSTEM_ROLE.owner) ?? {
+          name: SYSTEM_ROLE.owner,
+          audience: "STAFF" as const,
+          description: "Full access to store settings, staff, and billing",
+          permissions: ["*"],
+          mfaRequired: false,
+        };
+        const ownerRole = await tx.role.upsert({
+          where: { name: SYSTEM_ROLE.owner },
+          create: { ...ownerDef, isSystem: true },
+          update: {},
+        });
+        await tx.adminUser.create({
+          data: {
+            email: nextEmail ?? existing.ownerEmail.toLowerCase(),
+            name: row.name,
+            passwordHash,
+            status: "ACTIVE",
+            roles: { create: { roleId: ownerRole.id } },
+          },
+        });
+      }
+    }
+
+    return row;
+  });
+
+  return serializeTenant(updated, plans);
+}
+
+async function currentTenantQuota() {
+  if (!env.STORE_SLUG) return null;
+  const tenant = await prisma.storeTenant.findUnique({ where: { slug: env.STORE_SLUG } });
+  if (!tenant) return null;
+  if (tenant.status === "SUSPENDED") {
+    throw new DomainError("FORBIDDEN", "This store is currently suspended by the platform administrator.");
+  }
+  const plans = await getPlatformPlans();
+  return serializeTenant(tenant, plans);
+}
+
+export async function assertProductQuota() {
+  const quota = await currentTenantQuota();
+  if (!quota || quota.effectiveMaxProducts < 0) return;
+  const count = await prisma.product.count({ where: { archivedAt: null } });
+  if (count >= quota.effectiveMaxProducts) {
+    throw new DomainError(
+      "FORBIDDEN",
+      `Product limit reached (${quota.effectiveMaxProducts} products allowed). Upgrade your plan or contact Super Admin.`,
+    );
+  }
+}
+
+export async function assertBlogQuota() {
+  const quota = await currentTenantQuota();
+  if (!quota || quota.effectiveMaxBlogs < 0) return;
+  const count = await prisma.blogPost.count();
+  if (count >= quota.effectiveMaxBlogs) {
+    throw new DomainError(
+      "FORBIDDEN",
+      `Blog post limit reached (${quota.effectiveMaxBlogs} posts allowed). Upgrade your plan or contact Super Admin.`,
+    );
+  }
+}
+
+export async function deleteTenant(id: string) {
+  const existing = await prisma.storeTenant.findUnique({ where: { id } });
+  if (!existing) throw new DomainError("NOT_FOUND", "Subscriber store not found");
+  await prisma.storeTenant.delete({ where: { id } });
+  return { deleted: true, id };
 }

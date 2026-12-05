@@ -62,6 +62,8 @@ export const staffPermissions = [
   "audit.read_own",
   "store.delete",
   "data.export",
+  // platform SaaS (super admin)
+  "platform.manage",
 ] as const;
 
 export const storefrontPermissions = [
@@ -84,6 +86,8 @@ export const storefrontPermissions = [
   "affiliate.payouts.request",
   "affiliate.payout_methods.write",
   "affiliate.assets.read",
+  // platform SaaS (super admin)
+  "platform.manage",
 ] as const;
 
 export type StaffPermission = (typeof staffPermissions)[number];
@@ -137,6 +141,7 @@ export type DefaultRole = {
 };
 
 export const SYSTEM_ROLE = {
+  superAdmin: "Super Admin",
   owner: "Owner",
   admin: "Admin",
   catalogManager: "Catalog Manager",
@@ -146,6 +151,14 @@ export const SYSTEM_ROLE = {
 } as const;
 
 export const defaultRoles: DefaultRole[] = [
+  {
+    name: SYSTEM_ROLE.superAdmin,
+    audience: "STAFF",
+    description: "Platform-wide Super Admin: manage subscription plans, merchant stores, quotas, and credentials.",
+    permissions: [ALL, "platform.manage"],
+    mfaRequired: false,
+    sessionTtlMinutes: 8 * 60,
+  },
   {
     name: SYSTEM_ROLE.owner,
     audience: "STAFF",
@@ -224,5 +237,6 @@ export const defaultRoles: DefaultRole[] = [
 ];
 
 export function hasPermission(granted: readonly string[], required: string): boolean {
+  if (required === "platform.manage") return granted.includes("platform.manage");
   return granted.includes(ALL) || granted.includes(required);
 }

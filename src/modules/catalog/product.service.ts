@@ -200,7 +200,10 @@ async function setRelations(tx: Tx, productId: string, input: Pick<ProductInput,
   }
 }
 
+import { assertProductQuota } from "../platform/platform.service.js";
+
 export async function createProduct(actor: Actor, input: ProductInput & { variants?: VariantInput[] }) {
+  await assertProductQuota();
   return prisma.$transaction(
     async (tx) => {
       const handle = input.handle ?? (await uniqueHandle(tx, slugify(input.title)));

@@ -71,7 +71,9 @@ export function readCookie(req: Request, name: string): string | undefined {
 // so that case is reported as expired and the browser refreshes the session first.
 export function sessionTokenFromCookies(req: Request): string | undefined {
   const path = req.path;
-  if (path.startsWith("/v1/admin/")) return readCookie(req, SESSION_COOKIES.admin.access);
+  if (path.startsWith("/v1/admin/") || path.startsWith("/v1/platform/")) {
+    return readCookie(req, SESSION_COOKIES.admin.access);
+  }
   if (path.startsWith("/v1/store/") || path.startsWith("/v1/affiliate/")) {
     const access = readCookie(req, SESSION_COOKIES.store.access);
     if (access) return access;

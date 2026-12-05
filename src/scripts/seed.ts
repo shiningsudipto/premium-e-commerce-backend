@@ -17,7 +17,7 @@ async function roles() {
     await prisma.role.upsert({
       where: { name: role.name },
       create: { ...role, isSystem: true },
-      update: {},
+      update: role.name === SYSTEM_ROLE.superAdmin ? { permissions: role.permissions } : {},
     });
   }
 }
@@ -31,6 +31,30 @@ async function owner() {
     data: { email, name: "Store Owner", passwordHash: await hashPassword(password), roles: { create: { roleId: ownerRole.id } } },
   });
   return { email, password: process.env.SEED_OWNER_PASSWORD ? "(from SEED_OWNER_PASSWORD)" : password };
+}
+
+async function superAdmin() {
+  const email = process.env.SEED_SUPERADMIN_EMAIL?.trim().toLowerCase();
+  if (!email) return null;
+  const password = process.env.SEED_SUPERADMIN_PASSWORD?.trim() || randomBytes(12).toString("base64url");
+  const role = await prisma.role.findUniqueOrThrow({ where: { name: SYSTEM_ROLE.superAdmin } });
+  const existing = await prisma.adminUser.findUnique({ where: { email }, include: { roles: true } });
+  if (existing) {
+    if (process.env.SEED_SUPERADMIN_PASSWORD?.trim()) {
+      await prisma.adminUser.update({
+        where: { id: existing.id },
+        data: { passwordHash: await hashPassword(password), status: "ACTIVE" },
+      });
+    }
+    if (!existing.roles.some((r) => r.roleId === role.id)) {
+      await prisma.adminUserRole.create({ data: { userId: existing.id, roleId: role.id } });
+    }
+    return { email, password: "(from SEED_SUPERADMIN_PASSWORD)", updated: true };
+  }
+  await prisma.adminUser.create({
+    data: { email, name: "Super Admin", passwordHash: await hashPassword(password), roles: { create: { roleId: role.id } } },
+  });
+  return { email, password: process.env.SEED_SUPERADMIN_PASSWORD ? "(from SEED_SUPERADMIN_PASSWORD)" : password, updated: false };
 }
 
 async function topology() {
@@ -277,6 +301,7 @@ async function growth() {
 async function main() {
   await roles();
   const created = await owner();
+  const createdSuperAdmin = await superAdmin();
   const priceList = await topology();
   await flags();
   await notificationTemplates();
@@ -285,6 +310,11 @@ async function main() {
   await growth();
   console.log("Seed complete.");
   if (created) console.log(`Owner account: ${created.email} / ${created.password}  (MFA enrollment is required at first sign-in)`);
+  if (createdSuperAdmin) {
+    console.log(
+      `Super Admin account ${createdSuperAdmin.updated ? "updated" : "created"}: ${createdSuperAdmin.email} / ${createdSuperAdmin.password}`,
+    );
+  }
 }
 
 main()

@@ -165,6 +165,8 @@ export async function getAdminPost(id: string) {
   };
 }
 
+import { assertBlogQuota } from "../platform/platform.service.js";
+
 export async function createAdminPost(input: {
   title: string;
   slug?: string;
@@ -176,6 +178,7 @@ export async function createAdminPost(input: {
   tags?: string[];
   seo?: Record<string, unknown>;
 }) {
+  await assertBlogQuota();
   const baseSlug = slugify(input.slug || input.title) || `post-${Date.now().toString(36)}`;
   const existing = await prisma.blogPost.findUnique({ where: { slug: baseSlug } });
   if (existing) throw new DomainError("ALREADY_EXISTS", `A post with slug "${baseSlug}" already exists`);
