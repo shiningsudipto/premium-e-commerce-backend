@@ -155,6 +155,7 @@ export const blockRegistry: Record<string, BlockDef> = {
         { kind: "button", label: "Shop the collection", href: "/products", style: "primary", buttonSize: "md" },
       ],
     },
+    container: true,
   },
   rich_text: { label: "Rich text", group: "content", props: z.object({ document: richText }), defaults: { document: null } },
   image: {
@@ -374,6 +375,7 @@ export const blockRegistry: Record<string, BlockDef> = {
         },
       ],
     },
+    container: true,
   },
   countdown: {
     label: "Countdown",
@@ -457,6 +459,7 @@ export const blockRegistry: Record<string, BlockDef> = {
         },
       ],
     },
+    container: true,
   },
   accordion: {
     label: "Accordion",
@@ -495,6 +498,7 @@ export const blockRegistry: Record<string, BlockDef> = {
         },
       ],
     },
+    container: true,
   },
   columns: {
     label: "Columns",
@@ -732,6 +736,8 @@ export const blockSettings = z
     schedule: z.object({ startsAt: z.iso.datetime().optional(), endsAt: z.iso.datetime().optional() }).optional(),
     // A/B test any section (spec §5.1): render only for visitors in this variant
     experiment: z.object({ key: z.string(), variant: z.string() }).optional(),
+    // 1-based tab number when a block is nested inside a Tabs container
+    tabIndex: z.number().int().min(1).max(10).optional(),
   })
   .default({});
 
