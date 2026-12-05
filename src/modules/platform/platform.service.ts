@@ -106,12 +106,12 @@ export const PLATFORM_PLANS = [
     priceUsd: 19,
     period: "month",
     popular: false,
-    maxProducts: 100,
+    maxProducts: 50,
     features: [
       "1 Store Market (Bangladesh or International)",
-      "Up to 100 Products & Collections",
-      "Free Subdomain (*.shopkit.app)",
-      "bKash, Nagad & Credit Card Support",
+      "Up to 50 Products & Collections",
+      "Free Subdomain (*.premiumecom.shop)",
+      "Cash on Delivery",
       "Standard Analytics & Order Tracking",
       "Automatic Free SSL Security",
     ],
@@ -124,10 +124,11 @@ export const PLATFORM_PLANS = [
     priceUsd: 49,
     period: "month",
     popular: true,
-    maxProducts: 1000,
+    maxProducts: 100,
     features: [
       "Custom Domain Connection (e.g. yourbrand.com)",
-      "Unlimited Products & Inventory",
+      "Up to 100 Products & Inventory",
+      "bKash, Nagad & Cards Support",
       "Bilingual (Bangla & English) Storefront",
       "Promotions, Discount Codes & Affiliates Engine",
       "Abandoned Cart Recovery Emails",
@@ -155,7 +156,7 @@ export const PLATFORM_PLANS = [
 ];
 
 export function platformDomain(): string {
-  return (env.PLATFORM_DOMAIN ?? "shopkit.app").toLowerCase();
+  return (env.PLATFORM_DOMAIN ?? "premiumecom.shop").toLowerCase();
 }
 
 export async function checkSubdomainAvailability(rawSlug: string) {
