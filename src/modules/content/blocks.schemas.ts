@@ -39,6 +39,8 @@ export const blockRegistry: Record<string, BlockDef> = {
       showcaseImage3MediaId: mediaId.optional().describe("Optional third image for the Tinted Centered 3-image strip."),
       ctaLabel: z.string().max(60).optional(),
       ctaHref: href.optional(),
+      ctaBgColor: z.string().max(40).optional().describe("Optional primary button background color (hex, e.g. #4D0F28)."),
+      ctaTextColor: z.string().max(40).optional().describe("Optional primary button text color (hex, e.g. #FFFFFF)."),
       secondaryCtaLabel: z.string().max(60).optional().describe("Optional secondary button or link label (Split, Overlay, Asymmetric)."),
       secondaryCtaHref: href.optional().describe("Destination for the secondary button or link."),
       highlights: z
@@ -48,7 +50,24 @@ export const blockRegistry: Record<string, BlockDef> = {
         .describe("Optional stats/specs (2 cards for Bento, up to 3 numbered items for Architectural)."),
       align: z.enum(["left", "center", "right"]).default("center"),
     }),
-    defaults: { heading: "Headline", style: "split", align: "center" },
+    defaults: {
+      style: "split",
+      eyebrow: "Autumn / Winter 2026",
+      badge: "Edition No. 08",
+      heading: "Objects Shaped by Hand, Built for Quiet Living",
+      subheading:
+        "Small-batch textiles, wheel-thrown stoneware, and vegetable-tanned leather crafted with independent ateliers.",
+      ctaLabel: "Explore Collection",
+      ctaHref: "/products",
+      secondaryCtaLabel: "Read The Journal →",
+      secondaryCtaHref: "/blog",
+      highlights: [
+        { value: "48", label: "Independent partner workshops" },
+        { value: "100%", label: "Natural flax, clay & bridle hide" },
+        { value: "Lifetime", label: "Repair & care program" },
+      ],
+      align: "center",
+    },
   },
   // a text column or section: small label, big heading with an optional italic accent line,
   // paragraphs and a button (e.g. the left side of a "text + image" layout)
@@ -306,12 +325,55 @@ export const blockRegistry: Record<string, BlockDef> = {
     label: "Testimonials",
     group: "marketing",
     props: z.object({
+      style: z
+        .enum(["editorial", "centered", "burgundy", "classic"])
+        .default("editorial")
+        .describe("Card style: Classic Editorial, Centered Tinted, Deep Burgundy, or Classic."),
+      columns: z.number().int().min(1).max(3).default(3).describe("Cards per row on desktop (1 to 3)."),
       items: z
-        .array(z.object({ quote: z.string().max(1000), author: z.string().max(100), rating: z.number().int().min(1).max(5).optional() }))
+        .array(
+          z.object({
+            quote: z.string().max(1000),
+            author: z.string().max(100),
+            role: z.string().max(120).optional().describe("Subtitle under author (e.g. Verified · Kyoto Linen Throw)."),
+            badge: z.string().max(60).optional().describe("Top pill label for Deep Burgundy style (e.g. Collector Note)."),
+            rating: z.number().int().min(1).max(5).optional(),
+            avatarMediaId: mediaId.optional().describe("Optional customer avatar photo."),
+          }),
+        )
         .min(1)
         .max(12),
     }),
-    defaults: { items: [] },
+    defaults: {
+      style: "editorial",
+      columns: 3,
+      items: [
+        {
+          quote:
+            "The weight and drape of the Belgian linen throw transformed our living room immediately. Even the cotton-rag unboxing felt considered.",
+          author: "Sophie Laurent",
+          role: "Verified · Kyoto Linen Throw",
+          badge: "Verified Buyer",
+          rating: 5,
+        },
+        {
+          quote:
+            "We specify Premium EC stoneware across our residential projects—the matte mineral glaze ages gracefully with daily use.",
+          author: "Kenji Takahashi",
+          role: "Principal Architect · Tokyo",
+          badge: "Trade Partner",
+          rating: 5,
+        },
+        {
+          quote:
+            "After two years of travel, my Tuscan bridle tote has developed a rich patina that only handmade vegetable-tanned leather achieves.",
+          author: "Camille Moreau",
+          role: "Creative Director · Paris",
+          badge: "Collector Note",
+          rating: 5,
+        },
+      ],
+    },
   },
   countdown: {
     label: "Countdown",
@@ -330,7 +392,15 @@ export const blockRegistry: Record<string, BlockDef> = {
       ctaHref: href.optional().describe("Optional destination URL for the button or link."),
       hideWhenDone: z.boolean().default(true),
     }),
-    defaults: { heading: "Sale ends in", style: "boxed", hideWhenDone: true },
+    defaults: {
+      style: "boxed",
+      eyebrow: "Atelier Release",
+      heading: "Autumn Linen Capsule",
+      endsAt: "2027-01-01T00:00:00.000Z",
+      ctaLabel: "Notify Me",
+      ctaHref: "/products",
+      hideWhenDone: false,
+    },
   },
   newsletter: {
     label: "Newsletter sign-up",
@@ -349,12 +419,44 @@ export const blockRegistry: Record<string, BlockDef> = {
     label: "Tabs",
     group: "layout",
     props: z.object({
+      style: z
+        .enum(["underline", "pill", "classic"])
+        .default("underline")
+        .describe("Tab style: Editorial Underline, Segmented Pill, or Classic."),
       items: z
-        .array(z.object({ title: z.string().max(100), content: richText }))
+        .array(
+          z.object({
+            title: z.string().max(100),
+            heading: z.string().max(160).optional().describe("Optional heading shown inside the tab panel."),
+            content: richText,
+          }),
+        )
         .min(1)
         .max(10),
     }),
-    defaults: { items: [] },
+    defaults: {
+      style: "underline",
+      items: [
+        {
+          title: "Overview",
+          heading: "Kyoto Loom Linen Throw",
+          content:
+            "Woven on vintage shuttle looms in small seasonal runs, this generously proportioned throw brings quiet texture and breathable warmth to beds and living spaces.",
+        },
+        {
+          title: "Materials",
+          heading: "100% Unbleached Belgian Flax",
+          content:
+            "Spun from long-staple Courtrai flax without optical brighteners, finished with a stonewash bath for an immediate lived-in drape.",
+        },
+        {
+          title: "Care & Origin",
+          heading: "Gentle Cold Wash & Line Dry",
+          content:
+            "Machine wash cold with mild liquid soap and dry in shade. Each wash softens the weave without weakening the natural flax fiber.",
+        },
+      ],
+    },
   },
   accordion: {
     label: "Accordion",
@@ -371,7 +473,28 @@ export const blockRegistry: Record<string, BlockDef> = {
         .max(50),
       allowMultiple: z.boolean().default(false),
     }),
-    defaults: { items: [], style: "hairline", allowMultiple: false },
+    defaults: {
+      title: "Frequently Asked Questions",
+      style: "hairline",
+      allowMultiple: false,
+      items: [
+        {
+          title: "Materials & Provenance",
+          content:
+            "Every textile is woven from unbleached Belgian flax and finished in small batches without synthetic softeners.",
+        },
+        {
+          title: "Care & Washing Guide",
+          content:
+            "Machine wash cold on a gentle cycle with mild detergent, then line dry in shade to preserve natural fibers.",
+        },
+        {
+          title: "Shipping & Returns",
+          content:
+            "Complimentary worldwide courier delivery on orders over $250, with 30-day returns in original packaging.",
+        },
+      ],
+    },
   },
   columns: {
     label: "Columns",

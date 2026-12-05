@@ -189,11 +189,11 @@ export const BLOCK_TEXT: Record<string, string[]> = {
   product_grid: ["title", "subtitle"],
   collection_list: ["title"],
   recommendations: ["title"],
-  testimonial: ["items[].quote", "items[].author"],
+  testimonial: ["items[].quote", "items[].author", "items[].role", "items[].badge"],
   faq: ["title", "items[].question", "items[].answer"],
   countdown: ["eyebrow", "heading", "ctaLabel"],
   newsletter: ["heading", "body", "buttonLabel", "submitLabel"],
-  tabs: ["items[].title", "items[].content"],
+  tabs: ["items[].title", "items[].heading", "items[].content"],
   accordion: ["title", "items[].title", "items[].content"],
 };
 
