@@ -138,6 +138,10 @@ export const storeConfigRouter = new ApiRouter("/v1/store", "Store config")
         customHead: z.string(),
         customBody: z.string(),
       }),
+      announcement: z.object({
+        enabled: z.boolean(),
+        messages: z.array(z.string()),
+      }),
       footer: z.object({
         logoUrl: z.string(),
         brandBlurb: z.string(),
@@ -171,6 +175,10 @@ export const storeConfigRouter = new ApiRouter("/v1/store", "Store config")
           bingVerification: await settings.get("tracking.bing_site_verification"),
           customHead: await settings.get("tracking.custom_head_code"),
           customBody: await settings.get("tracking.custom_body_code"),
+        },
+        announcement: {
+          enabled: await settings.get("announcement.enabled", scope),
+          messages: await settings.get("announcement.messages", scope),
         },
         footer: {
           logoUrl: await settings.get("footer.logo_url", scope),

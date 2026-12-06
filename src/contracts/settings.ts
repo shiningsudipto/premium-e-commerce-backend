@@ -249,6 +249,22 @@ export const settingsRegistry = defineSettings({
     description: "Only customers who bought the product can review it.",
   },
 
+  // ── Announcement bar (storefront topbar) ──
+  "announcement.enabled": {
+    schema: z.boolean(),
+    default: true,
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Show the topbar announcement strip above the storefront header.",
+  },
+  "announcement.messages": {
+    schema: z.array(z.string().trim().min(1).max(180)).max(8),
+    default: [],
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Messages shown in the topbar announcement strip (separated by ·). Leave empty for defaults.",
+  },
+
   // ── Footer (storefront) ──
   "footer.logo_url": {
     schema: z.string().trim().max(500),
