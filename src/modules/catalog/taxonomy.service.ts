@@ -216,6 +216,21 @@ export async function saveAttribute(actor: Actor, id: string | null, input: Attr
   });
 }
 
+export async function deleteAttribute(actor: Actor, id: string) {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.attributeDefinition.findUnique({ where: { id } });
+    if (!existing) throw notFound("Attribute");
+    await tx.productTypeAttribute.deleteMany({ where: { attributeId: id } });
+    await tx.attributeDefinition.delete({ where: { id } });
+    await recordAudit(tx, actor, {
+      action: "attribute.deleted",
+      entityType: "AttributeDefinition",
+      entityId: id,
+      before: existing,
+    });
+  });
+}
+
 export const listProductTypes = () =>
   prisma.productType.findMany({
     orderBy: { name: "asc" },

@@ -376,6 +376,19 @@ export const adminCatalogRouter = new ApiRouter("/v1/admin", "Catalog")
     handler: ({ actor, params, body }) => taxonomy.saveAttribute(actor!, params.id, body),
   })
   .route({
+    method: "delete",
+    path: "/attributes/:id",
+    summary: "Delete an attribute definition",
+    auth: "admin",
+    permission: "products.write",
+    params: idParam,
+    response: z.object({ ok: z.literal(true) }),
+    handler: async ({ actor, params }) => {
+      await taxonomy.deleteAttribute(actor!, params.id);
+      return { ok: true as const };
+    },
+  })
+  .route({
     method: "get",
     path: "/product-types",
     summary: "List product types with their attributes",
@@ -490,6 +503,20 @@ export const storeCatalogRouter = new ApiRouter("/v1/store", "Store catalog")
       updatedAt: z.date(),
     }),
     handler: ({ params, ctx }) => store.categoryByHandle(params.handle, ctx),
+  })
+  .route({
+    method: "get",
+    path: "/collections",
+    summary: "Published collections list",
+    auth: "public",
+    response: z.array(
+      z.object({
+        id: z.string(),
+        handle: z.string(),
+        title: z.string(),
+      }),
+    ),
+    handler: ({ ctx }) => store.collectionsList(ctx),
   })
   .route({
     method: "get",

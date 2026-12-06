@@ -494,6 +494,21 @@ export async function categoryByHandle(handle: string, ctx?: Pick<RequestContext
   };
 }
 
+export async function collectionsList(ctx?: Pick<RequestContext, "locale">) {
+  const found = await prisma.collection.findMany({
+    where: { archivedAt: null, isPublished: true },
+    orderBy: [{ title: "asc" }],
+    select: { id: true, handle: true, title: true },
+  });
+  if (!ctx || !wantsTranslation(ctx)) return found;
+  const names = await translationsFor<CollectionTranslation>(
+    "COLLECTION",
+    found.map((r) => r.id),
+    ctx.locale,
+  );
+  return found.map((r) => translateCollection(r, names.get(r.id)));
+}
+
 export async function collectionByHandle(handle: string, ctx?: Pick<RequestContext, "locale">) {
   const c = await prisma.collection.findFirst({ where: { handle, archivedAt: null, isPublished: true } });
   if (!c) throw notFound("Collection");
