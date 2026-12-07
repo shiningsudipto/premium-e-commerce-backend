@@ -11,24 +11,32 @@ enum NotificationChannel {
 
 model Redirect {
   id         String   @id @default(cuid())
+  tenantId   String   @default("demo")
   // storefront path without market prefix, e.g. "/products/old-handle"
-  fromPath   String   @unique
+  fromPath   String
   toPath     String
   statusCode Int      @default(301)
   isActive   Boolean  @default(true)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+
+  @@unique([tenantId, fromPath])
+  @@index([tenantId])
 }
 
 model Menu {
   id        String   @id @default(cuid())
-  handle    String   @unique
+  tenantId  String   @default("demo")
+  handle    String
   name      String
   // nested tree: [{ label, type: "category"|"collection"|"page"|"product"|"url", ref?, url?, children? }]
   items     Json     @default("[]")
   version   Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, handle])
+  @@index([tenantId])
 }
 
 // Phase 1: a single block tree per page. Phase 2 adds PageVersion for draft/preview/rollback.
@@ -40,7 +48,8 @@ enum PageKind {
 
 model Page {
   id                 String        @id @default(cuid())
-  handle             String        @unique
+  tenantId           String        @default("demo")
+  handle             String
   title              String
   status             PageStatus    @default(DRAFT)
   // [{ type: "hero" | "rich_text" | "product_grid", props: {...} }]
@@ -55,10 +64,14 @@ model Page {
   version            Int           @default(0)
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
+
+  @@unique([tenantId, handle])
+  @@index([tenantId])
 }
 
 model NotificationTemplate {
   id        String              @id @default(cuid())
+  tenantId  String              @default("demo")
   // e.g. "order.confirmation"
   key       String
   channel   NotificationChannel @default(EMAIL)
@@ -72,7 +85,8 @@ model NotificationTemplate {
   createdAt DateTime            @default(now())
   updatedAt DateTime            @updatedAt
 
-  @@unique([key, channel, locale])
+  @@unique([tenantId, key, channel, locale])
+  @@index([tenantId])
 }
 
 // ── Translations (spec §9.6; Bangladesh: English source, Bangla translations) ──
@@ -106,7 +120,8 @@ model ContentTranslation {
 
 model BlogPost {
   id                 String     @id @default(cuid())
-  slug               String     @unique
+  tenantId           String     @default("demo")
+  slug               String
   title              String
   excerpt            String     @default("")
   // ProseMirror / TipTap JSON document
@@ -123,6 +138,8 @@ model BlogPost {
   createdAt          DateTime   @default(now())
   updatedAt          DateTime   @updatedAt
 
+  @@unique([tenantId, slug])
   @@index([status, publishedAt])
   @@index([category])
+  @@index([tenantId])
 }

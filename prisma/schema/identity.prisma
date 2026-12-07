@@ -15,7 +15,8 @@ enum TokenAudience {
 
 model Role {
   id                String          @id @default(cuid())
-  name              String          @unique
+  tenantId          String          @default("demo")
+  name              String
   description       String?
   audience          RoleAudience
   permissions       String[]
@@ -27,11 +28,15 @@ model Role {
   customers         CustomerRole[]
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
 }
 
 model AdminUser {
   id           String          @id @default(cuid())
-  email        String          @unique
+  tenantId     String          @default("demo")
+  email        String
   name         String?
   passwordHash String
   status       AdminUserStatus @default(ACTIVE)
@@ -43,6 +48,9 @@ model AdminUser {
   version      Int             @default(0)
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
+
+  @@unique([tenantId, email])
+  @@index([tenantId])
 }
 
 model AdminUserRole {
@@ -56,18 +64,23 @@ model AdminUserRole {
 
 model CustomerGroup {
   id         String      @id @default(cuid())
-  handle     String      @unique
+  tenantId   String      @default("demo")
+  handle     String
   name       String
   customers  Customer[]
   priceLists PriceList[]
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
+
+  @@unique([tenantId, handle])
+  @@index([tenantId])
 }
 
 model Customer {
   id                  String               @id @default(cuid())
-  email               String?              @unique
-  phone               String?              @unique
+  tenantId            String               @default("demo")
+  email               String?
+  phone               String?
   passwordHash        String?
   firstName           String?
   lastName            String?
@@ -95,6 +108,10 @@ model Customer {
   version             Int                  @default(0)
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
+
+  @@unique([tenantId, email])
+  @@unique([tenantId, phone])
+  @@index([tenantId])
 }
 
 model CustomerRole {
@@ -161,6 +178,7 @@ model PasswordResetToken {
 
 model ApiKey {
   id          String    @id @default(cuid())
+  tenantId    String    @default("demo")
   name        String
   // first characters of the key, shown in admin to identify it
   prefix      String
@@ -171,4 +189,6 @@ model ApiKey {
   revokedAt   DateTime?
   createdById String?
   createdAt   DateTime  @default(now())
+
+  @@index([tenantId])
 }

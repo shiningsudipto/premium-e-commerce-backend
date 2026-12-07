@@ -4,22 +4,22 @@ import { env } from "../config/env.js";
 import { logger } from "../core/logger.js";
 import { OUTBOX_CHANNEL, type DomainEvent } from "../core/outbox.js";
 import { Prisma } from "../generated/prisma/client.js";
-import { prisma } from "../lib/prisma.js";
+import { basePrisma } from "../lib/prisma.js";
 import { subscriberQueue, subscribersFor } from "./subscribers.js";
 
 const BATCH = 100;
 const POLL_MS = 5_000;
 
-type Row = { id: string; type: string; version: number; payload: unknown; actor: unknown; correlationId: string | null; occurredAt: Date };
+type Row = { id: string; tenantId: string; type: string; version: number; payload: unknown; actor: unknown; correlationId: string | null; occurredAt: Date };
 
 // Outbox dispatcher (spec §11.1): claims undispatched events with SKIP LOCKED (several
 // workers can run), queues one job per matching subscriber, then marks them dispatched.
 // If marking fails after queueing, the events are queued again; subscriber dedupe absorbs it.
 export async function dispatchBatch(boss: PgBoss): Promise<number> {
-  return prisma.$transaction(
+  return basePrisma.$transaction(
     async (tx) => {
       const rows = await tx.$queryRaw<Row[]>`
-        SELECT "id", "type", "version", "payload", "actor", "correlationId", "occurredAt" FROM "OutboxEvent"
+        SELECT "id", "tenantId", "type", "version", "payload", "actor", "correlationId", "occurredAt" FROM "OutboxEvent"
         WHERE "dispatchedAt" IS NULL
         ORDER BY "occurredAt", "id"
         LIMIT ${BATCH}
@@ -28,6 +28,7 @@ export async function dispatchBatch(boss: PgBoss): Promise<number> {
       for (const row of rows) {
         const event: DomainEvent = {
           id: row.id,
+          tenantId: row.tenantId,
           type: row.type,
           version: row.version,
           occurredAt: row.occurredAt.toISOString(),

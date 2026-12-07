@@ -1,5 +1,5 @@
 import type { RequestHandler } from "express";
-import { prisma } from "../lib/prisma.js";
+import { basePrisma, currentTenantId, DEFAULT_TENANT_ID, PLATFORM_TENANT_ID, prisma } from "../lib/prisma.js";
 import type { Actor } from "./actor.js";
 import { TtlCache } from "./cache.js";
 import { sha256 } from "./crypto.js";
@@ -14,9 +14,18 @@ type RoleRow = { id: string; name: string; audience: "STAFF" | "STOREFRONT"; per
 export const roleCache = new TtlCache<Map<string, RoleRow>>(60_000);
 
 export async function rolesByName(): Promise<Map<string, RoleRow>> {
-  return roleCache.get("all", async () => {
+  const tenantId = currentTenantId();
+  return roleCache.get(tenantId, async () => {
     const roles = await prisma.role.findMany({ select: { id: true, name: true, audience: true, permissions: true } });
-    return new Map(roles.map((r) => [r.name, r]));
+    const map = new Map(roles.map((r) => [r.name, r]));
+    if (tenantId === DEFAULT_TENANT_ID) {
+      const platformRoles = await basePrisma.role.findMany({
+        where: { tenantId: PLATFORM_TENANT_ID },
+        select: { id: true, name: true, audience: true, permissions: true },
+      });
+      for (const r of platformRoles) map.set(r.name, r);
+    }
+    return map;
   });
 }
 
@@ -36,11 +45,13 @@ export async function permissionsFor(roleNames: string[], audience: RoleRow["aud
 const principalCache = new TtlCache<{ active: boolean; roles: string[]; groupId: string | null }>(30_000);
 
 export function forgetPrincipal(type: "customer" | "admin", id: string) {
-  principalCache.delete(`${type}:${id}`);
+  principalCache.delete(`${currentTenantId()}:${type}:${id}`);
+  principalCache.delete(`${DEFAULT_TENANT_ID}:${type}:${id}`);
 }
 
 async function loadCustomer(id: string) {
-  return principalCache.get(`customer:${id}`, async () => {
+  const tenantId = currentTenantId();
+  return principalCache.get(`${tenantId}:customer:${id}`, async () => {
     const c = await prisma.customer.findUnique({
       where: { id },
       select: { archivedAt: true, groupId: true, roles: { select: { role: { select: { name: true } } } } },
@@ -50,12 +61,18 @@ async function loadCustomer(id: string) {
 }
 
 async function loadAdmin(id: string) {
-  return principalCache.get(`admin:${id}`, async () => {
-    const u = await prisma.adminUser.findUnique({
+  const tenantId = currentTenantId();
+  return principalCache.get(`${tenantId}:admin:${id}`, async () => {
+    const u = await basePrisma.adminUser.findUnique({
       where: { id },
-      select: { status: true, roles: { select: { role: { select: { name: true } } } } },
+      select: { tenantId: true, status: true, roles: { select: { role: { select: { name: true } } } } },
     });
-    return { active: u?.status === "ACTIVE", roles: u?.roles.map((r) => r.role.name) ?? [], groupId: null };
+    const allowed = !!u && (u.tenantId === tenantId || (tenantId === DEFAULT_TENANT_ID && u.tenantId === PLATFORM_TENANT_ID));
+    return {
+      active: allowed && u.status === "ACTIVE",
+      roles: allowed ? u.roles.map((r) => r.role.name) : [],
+      groupId: null,
+    };
   });
 }
 

@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { RequestHandler } from "express";
-import { prisma } from "../lib/prisma.js";
+import { currentTenantId, prisma } from "../lib/prisma.js";
 import type { Actor } from "./actor.js";
 import { TtlCache } from "./cache.js";
 import { requestStore } from "./logger.js";
+import type { ResolvedTenant } from "./tenant-context.js";
 
 export type MarketInfo = {
   id: string;
@@ -18,6 +19,7 @@ export type MarketInfo = {
 
 export type RequestContext = {
   correlationId: string;
+  tenant?: ResolvedTenant;
   market: MarketInfo;
   channel: { id: string; handle: string };
   locale: string;
@@ -45,7 +47,7 @@ type Topology = { markets: MarketInfo[]; channels: { id: string; handle: string;
 export const topologyCache = new TtlCache<Topology>(60_000);
 
 export async function loadTopology(): Promise<Topology> {
-  return topologyCache.get("all", async () => {
+  return topologyCache.get(currentTenantId(), async () => {
     const [markets, channels] = await Promise.all([
       prisma.market.findMany({ where: { isActive: true }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }] }),
       prisma.channel.findMany({ orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }] }),

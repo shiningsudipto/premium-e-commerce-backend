@@ -5,7 +5,7 @@ import { writeEvent } from "../../core/outbox.js";
 import { hasPermission } from "../../core/permissions.js";
 import { signToken, verifyToken } from "../../core/tokens.js";
 import { Prisma, type Page, type PageKind } from "../../generated/prisma/client.js";
-import { prisma } from "../../lib/prisma.js";
+import { currentTenantId, prisma } from "../../lib/prisma.js";
 import type { RequestContext } from "../../core/request-context.js";
 import { validateBlocks, type Block } from "./blocks.schemas.js";
 import { collectRefs, resolveRefs } from "./page-refs.js";
@@ -185,7 +185,7 @@ export async function storePage(handle: string, preview: string | undefined, ctx
 }
 
 async function loadStorePage(handle: string, preview?: string) {
-  const page = await prisma.page.findUnique({ where: { handle } });
+  const page = await prisma.page.findUnique({ where: { tenantId_handle: { tenantId: currentTenantId(), handle } } });
   if (preview) {
     const claims = await verifyToken(preview, ["preview"]).catch(() => null);
     if (!page || claims?.sub !== `page:${page.id}`) throw notFound("Page");

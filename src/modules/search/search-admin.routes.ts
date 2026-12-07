@@ -4,7 +4,7 @@ import { recordAudit } from "../../core/audit.js";
 import { DomainError, notFound } from "../../core/errors.js";
 import { ApiRouter } from "../../core/http.js";
 import { Prisma } from "../../generated/prisma/client.js";
-import { prisma } from "../../lib/prisma.js";
+import { currentTenantId, prisma } from "../../lib/prisma.js";
 import { clearSearchTuning, normalizeQuery } from "./search.service.js";
 
 const query = z
@@ -82,7 +82,11 @@ export const searchAdminRouter = new ApiRouter("/v1/admin/search", "Search tunin
     body: z.object({ query, target: z.string().min(1).max(500) }),
     handler: async ({ actor, body }) => {
       const row = await prisma.$transaction(async (tx) => {
-        const saved = await tx.searchRedirect.upsert({ where: { query: body.query }, create: body, update: { target: body.target } });
+        const saved = await tx.searchRedirect.upsert({
+          where: { tenantId_query: { tenantId: currentTenantId(), query: body.query } },
+          create: body,
+          update: { target: body.target },
+        });
         await recordAudit(tx, actor!, { action: "search.redirect_saved", entityType: "SearchRedirect", entityId: saved.id, after: saved });
         return saved;
       });
@@ -124,7 +128,9 @@ export const searchAdminRouter = new ApiRouter("/v1/admin/search", "Search tunin
     body: z.object({ query, pinnedIds: ids, boostedIds: ids, hiddenIds: ids }),
     handler: async ({ actor, body }) => {
       const row = await prisma.$transaction(async (tx) => {
-        const saved = await tx.searchRule.upsert({ where: { query: body.query }, create: body, update: body }).catch(taken);
+        const saved = await tx.searchRule
+          .upsert({ where: { tenantId_query: { tenantId: currentTenantId(), query: body.query } }, create: body, update: body })
+          .catch(taken);
         await recordAudit(tx, actor!, { action: "search.rule_saved", entityType: "SearchRule", entityId: saved.id, after: saved });
         return saved;
       });

@@ -6,6 +6,7 @@ enum SettingScope {
 
 model Setting {
   id        String       @id @default(cuid())
+  tenantId  String       @default("demo")
   key       String
   scope     SettingScope
   // "" for GLOBAL
@@ -15,11 +16,14 @@ model Setting {
   updatedBy String?
   updatedAt DateTime     @updatedAt
 
-  @@unique([key, scope, scopeId])
+  @@unique([tenantId, key, scope, scopeId])
+  @@index([tenantId])
 }
 
 model FeatureFlag {
-  key         String   @id
+  id          String   @id @default(cuid())
+  tenantId    String   @default("demo")
+  key         String
   description String
   owner       String?
   enabled     Boolean  @default(false)
@@ -30,10 +34,14 @@ model FeatureFlag {
   version     Int      @default(0)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
 }
 
 model OutboxEvent {
   id            String    @id @default(cuid())
+  tenantId      String    @default("demo")
   type          String
   version       Int       @default(1)
   payload       Json
@@ -45,6 +53,7 @@ model OutboxEvent {
   lastError     String?
 
   @@index([dispatchedAt, occurredAt])
+  @@index([tenantId])
 }
 
 // Dedupe for event subscribers: one row per (subscriber, event) once handled.
@@ -92,7 +101,8 @@ model WebhookReceipt {
 
 model Market {
   id            String     @id @default(cuid())
-  handle        String     @unique
+  tenantId      String     @default("demo")
+  handle        String
   name          String
   currency      String     @db.Char(3)
   defaultLocale String
@@ -109,11 +119,15 @@ model Market {
   version       Int        @default(0)
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
+
+  @@unique([tenantId, handle])
+  @@index([tenantId])
 }
 
 model Channel {
   id            String           @id @default(cuid())
-  handle        String           @unique
+  tenantId      String           @default("demo")
+  handle        String
   name          String
   isDefault     Boolean          @default(false)
   products      ProductChannel[]
@@ -124,11 +138,15 @@ model Channel {
   orders        Order[]
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
+
+  @@unique([tenantId, handle])
+  @@index([tenantId])
 }
 
 model Location {
   id           String                @id @default(cuid())
-  handle       String                @unique
+  tenantId     String                @default("demo")
+  handle       String
   name         String
   address      Json                  @default("{}")
   isDefault    Boolean               @default(false)
@@ -138,10 +156,14 @@ model Location {
   fulfillments Fulfillment[]
   createdAt    DateTime              @default(now())
   updatedAt    DateTime              @updatedAt
+
+  @@unique([tenantId, handle])
+  @@index([tenantId])
 }
 
 model Media {
   id          String         @id @default(cuid())
+  tenantId    String         @default("demo")
   key         String         @unique
   url         String
   mimeType    String
@@ -156,15 +178,19 @@ model Media {
   archivedAt  DateTime?
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
+
+  @@index([tenantId])
 }
 
 model Translation {
   id        String   @id @default(cuid())
+  tenantId  String   @default("demo")
   locale    String
   namespace String
   key       String
   value     String
   updatedAt DateTime @updatedAt
 
-  @@unique([locale, namespace, key])
+  @@unique([tenantId, locale, namespace, key])
+  @@index([tenantId])
 }

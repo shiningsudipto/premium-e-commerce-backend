@@ -6,7 +6,7 @@ import { logger } from "../../core/logger.js";
 import { pageArgs, toPage, type CursorQuery } from "../../core/pagination.js";
 import { signToken, verifyToken } from "../../core/tokens.js";
 import type { NewsletterStatus, Prisma } from "../../generated/prisma/client.js";
-import { prisma } from "../../lib/prisma.js";
+import { currentTenantId, prisma } from "../../lib/prisma.js";
 import { sendTemplatedEmail, storefrontUrl } from "../notifications/notifications.service.js";
 
 // Newsletter sign-ups (double opt-in). A sign-up is PENDING until the confirmation link in the
@@ -32,10 +32,11 @@ export async function unsubscribeUrl(id: string, locale?: string | null) {
 
 export async function subscribe(input: SubscribeInput, marketId?: string): Promise<SubscribeResult> {
   const email = input.email.trim().toLowerCase();
-  const existing = await prisma.newsletterSubscriber.findUnique({ where: { email } });
+  const tenantId = currentTenantId();
+  const existing = await prisma.newsletterSubscriber.findUnique({ where: { tenantId_email: { tenantId, email } } });
   if (existing?.status === "SUBSCRIBED") return { status: "subscribed" };
 
-  const customer = await prisma.customer.findUnique({ where: { email }, select: { id: true } });
+  const customer = await prisma.customer.findUnique({ where: { tenantId_email: { tenantId, email } }, select: { id: true } });
   const details = {
     locale: input.locale ?? existing?.locale ?? null,
     source: input.source ?? existing?.source ?? null,
@@ -46,7 +47,7 @@ export async function subscribe(input: SubscribeInput, marketId?: string): Promi
   if (!(await settings.get("newsletter.double_opt_in"))) {
     await prisma.$transaction(async (tx) => {
       await tx.newsletterSubscriber.upsert({
-        where: { email },
+        where: { tenantId_email: { tenantId, email } },
         create: { email, ...details, status: "SUBSCRIBED", confirmedAt: new Date() },
         update: { ...details, status: "SUBSCRIBED", confirmedAt: new Date(), unsubscribedAt: null },
       });
@@ -56,7 +57,7 @@ export async function subscribe(input: SubscribeInput, marketId?: string): Promi
   }
 
   const row = await prisma.newsletterSubscriber.upsert({
-    where: { email },
+    where: { tenantId_email: { tenantId, email } },
     create: { email, ...details, status: "PENDING" },
     update: { ...details, status: "PENDING", unsubscribedAt: null },
   });

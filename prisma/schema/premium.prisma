@@ -2,28 +2,39 @@
 
 model SearchSynonym {
   id        String   @id @default(cuid())
+  tenantId  String   @default("demo")
   // all terms are interchangeable: ["sofa", "couch", "settee"]
   terms     String[]
   createdAt DateTime @default(now())
+
+  @@index([tenantId])
 }
 
 // A query that should go straight to a page instead of results ("returns" → /pages/returns).
 model SearchRedirect {
   id        String   @id @default(cuid())
-  query     String   @unique
+  tenantId  String   @default("demo")
+  query     String
   target    String
   createdAt DateTime @default(now())
+
+  @@unique([tenantId, query])
+  @@index([tenantId])
 }
 
 // Per-query merchandising: pinned products first (in order), boosted products ranked higher.
 model SearchRule {
   id         String   @id @default(cuid())
-  query      String   @unique
+  tenantId   String   @default("demo")
+  query      String
   pinnedIds  String[]
   boostedIds String[]
   hiddenIds  String[]
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+
+  @@unique([tenantId, query])
+  @@index([tenantId])
 }
 
 // ── Recommendations (spec §6.2 related products) ──
@@ -54,7 +65,8 @@ enum ExperimentStatus {
 
 model Experiment {
   id             String           @id @default(cuid())
-  key            String           @unique
+  tenantId       String           @default("demo")
+  key            String
   name           String
   status         ExperimentStatus @default(DRAFT)
   // [{ key: "control", weight: 50 }, { key: "b", weight: 50 }]
@@ -66,12 +78,16 @@ model Experiment {
   version        Int              @default(0)
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
 }
 
 // ── Workflow rules and approvals (spec §10.4) ──
 
 model WorkflowRule {
   id         String        @id @default(cuid())
+  tenantId   String        @default("demo")
   name       String
   // event type that triggers the rule, e.g. "order.placed"
   trigger    String
@@ -86,6 +102,7 @@ model WorkflowRule {
   updatedAt  DateTime      @updatedAt
 
   @@index([trigger, isActive])
+  @@index([tenantId])
 }
 
 model WorkflowRun {
@@ -112,6 +129,7 @@ enum ApprovalStatus {
 // Second-approver requests (spec §10.4): a sensitive action waits for another staff member.
 model ApprovalRequest {
   id          String         @id @default(cuid())
+  tenantId    String         @default("demo")
   // "order.refund"
   action      String
   entityType  String
@@ -127,12 +145,14 @@ model ApprovalRequest {
   createdAt   DateTime       @default(now())
 
   @@index([status, createdAt])
+  @@index([tenantId])
 }
 
 // ── Outbound webhooks (spec §11.3) ──
 
 model WebhookSubscription {
   id                  String    @id @default(cuid())
+  tenantId            String    @default("demo")
   url                 String
   description         String?
   events              String[]
@@ -144,12 +164,15 @@ model WebhookSubscription {
   disabledReason      String?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
+
+  @@index([tenantId])
 }
 
 // ── Affiliate growth (spec §7) ──
 
 model AffiliatePayoutBatch {
   id         String            @id @default(cuid())
+  tenantId   String            @default("demo")
   status     PayoutStatus      @default(DRAFT)
   currency   String            @db.Char(3)
   totalMinor Int
@@ -159,6 +182,8 @@ model AffiliatePayoutBatch {
   payouts    AffiliatePayout[]
   createdAt  DateTime          @default(now())
   updatedAt  DateTime          @updatedAt
+
+  @@index([tenantId])
 }
 
 model AffiliatePayoutMethod {
@@ -196,6 +221,7 @@ enum FraudFlagStatus {
 
 model AffiliateFraudFlag {
   id          String           @id @default(cuid())
+  tenantId    String           @default("demo")
   affiliateId String
   affiliate   AffiliateProfile @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
   kind        FraudFlagKind
@@ -213,6 +239,7 @@ model AffiliateFraudFlag {
 
 model AffiliateAsset {
   id        String   @id @default(cuid())
+  tenantId  String   @default("demo")
   title     String
   // "banner" | "image" | "copy"
   kind      String
@@ -222,6 +249,8 @@ model AffiliateAsset {
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
 }
 
 // Asset analytics (spec Phase 4): downloads per affiliate and day; clicks and conversions
@@ -240,6 +269,7 @@ model AffiliateAssetDaily {
 
 model SavedReport {
   id         String    @id @default(cuid())
+  tenantId   String    @default("demo")
   name       String
   // "orders" | "order_lines" | "customers"
   source     String
@@ -251,4 +281,6 @@ model SavedReport {
   lastRunAt  DateTime?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
+
+  @@index([tenantId])
 }

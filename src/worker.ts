@@ -1,7 +1,7 @@
 import { env } from "./config/env.js";
 import { ensureQueue, getBoss, queueNames, stopBoss } from "./core/queue.js";
 import { logger } from "./core/logger.js";
-import { prisma } from "./lib/prisma.js";
+import { DEFAULT_TENANT_ID, prisma, runWithTenant } from "./lib/prisma.js";
 import { connectMongo, disconnectMongo, mongoReady } from "./mongo/connection.js";
 import { SearchLogModel } from "./mongo/models.js";
 import { startDispatcher } from "./jobs/dispatcher.js";
@@ -31,11 +31,11 @@ async function main() {
     await ensureQueue(boss, queue);
     await boss.work<{ id: string; type: string }>(queue, async (jobs) => {
       for (const job of jobs) {
-        const event = job.data as Parameters<typeof sub.handle>[0];
+        const event = job.data as Parameters<typeof sub.handle>[0] & { tenantId?: string };
         // dedupe: a subscriber handles each event once even if it's queued twice
         const done = await prisma.eventReceipt.findUnique({ where: { subscriber_eventId: { subscriber: sub.name, eventId: event.id } } });
         if (done) continue;
-        await sub.handle(event);
+        await runWithTenant(event.tenantId ?? DEFAULT_TENANT_ID, () => sub.handle(event));
         await prisma.eventReceipt.create({ data: { subscriber: sub.name, eventId: event.id } }).catch(() => {});
       }
     });

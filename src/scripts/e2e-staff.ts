@@ -8,14 +8,14 @@
 import { randomBytes } from "node:crypto";
 import { generateSecret } from "otplib";
 import { encryptSecret, hashPassword } from "../core/crypto.js";
-import { prisma } from "../lib/prisma.js";
+import { DEFAULT_TENANT_ID, prisma } from "../lib/prisma.js";
 
 if (process.env.NODE_ENV === "production" || /prod/i.test(process.env.DATABASE_URL ?? "")) {
   throw new Error("Refusing to create test staff in a production database");
 }
 
 async function create(roleName: string, withMfa: boolean) {
-  const role = await prisma.role.findUniqueOrThrow({ where: { name: roleName } });
+  const role = await prisma.role.findUniqueOrThrow({ where: { tenantId_name: { tenantId: DEFAULT_TENANT_ID, name: roleName } } });
   const email = `e2e-${randomBytes(4).toString("hex")}@test.local`;
   const password = randomBytes(12).toString("base64url");
   const totpSecret = withMfa ? generateSecret() : null;

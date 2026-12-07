@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Prisma, SettingScope } from "../generated/prisma/client.js";
-import { prisma } from "../lib/prisma.js";
+import { currentTenantId, prisma } from "../lib/prisma.js";
 import { TtlCache } from "./cache.js";
 import { DomainError } from "./errors.js";
 
@@ -35,7 +35,7 @@ export function clearSettingsCache() {
 
 // All stored values keyed "key|SCOPE|scopeId"; the table stays small (one row per override).
 async function storedValues(): Promise<Map<string, unknown>> {
-  return cache.get("all", async () => {
+  return cache.get(currentTenantId(), async () => {
     const rows = await prisma.setting.findMany();
     return new Map(rows.map((r) => [`${r.key}|${r.scope}|${r.scopeId}`, r.value]));
   });

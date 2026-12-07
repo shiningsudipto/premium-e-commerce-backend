@@ -11,7 +11,7 @@ import { pageArgs, toPage, type CursorQuery } from "../../core/pagination.js";
 import { SYSTEM_ROLE } from "../../core/permissions.js";
 import { enqueue, queueNames } from "../../core/queue.js";
 import { Prisma, type AffiliateEarning, type AffiliateProfile, type AffiliateStatus, type RewardType } from "../../generated/prisma/client.js";
-import { prisma } from "../../lib/prisma.js";
+import { currentTenantId, prisma } from "../../lib/prisma.js";
 import { AffiliateClickModel } from "../../mongo/models.js";
 import { productFacts } from "../catalog/taxonomy.service.js";
 import { validateCustomFields } from "../custom-fields/custom-fields.service.js";
@@ -95,7 +95,7 @@ async function fromCookie(raw: unknown, buyer: Buyer, model: ResolvedReferral["m
   const cookieDays = await settings.get("affiliate.cookie_days");
   if (Date.now() - clickedAt.getTime() > cookieDays * 86400_000) return reject("EXPIRED");
   const link = await prisma.affiliateLink.findUnique({
-    where: { code: base.code },
+    where: { tenantId_code: { tenantId: currentTenantId(), code: base.code } },
     include: { affiliate: { include: { customer: { select: { email: true } } } } },
   });
   if (!link || link.status !== "ACTIVE") return reject("UNKNOWN_CODE");
@@ -162,7 +162,7 @@ async function uniqueCode(tx: Tx, seed: string) {
   const base = (seed.toUpperCase().replace(/[^A-Z0-9]/g, "") || "REF").slice(0, 10);
   for (let i = 0; i < 20; i++) {
     const code = `${base}${randomInt(1000, 9999)}`;
-    if (!(await tx.affiliateLink.findUnique({ where: { code } }))) return code;
+    if (!(await tx.affiliateLink.findUnique({ where: { tenantId_code: { tenantId: currentTenantId(), code } } }))) return code;
   }
   throw new DomainError("CONFLICT", "Could not generate a unique referral code");
 }
@@ -206,7 +206,7 @@ export async function acceptTerms(actor: Actor) {
 
 async function approveTx(tx: Tx, who: Who, profile: AffiliateProfile, reason?: string) {
   affiliateStates.assert(profile.status, "ACTIVE");
-  const role = await tx.role.findUniqueOrThrow({ where: { name: SYSTEM_ROLE.affiliate } });
+  const role = await tx.role.findUniqueOrThrow({ where: { tenantId_name: { tenantId: currentTenantId(), name: SYSTEM_ROLE.affiliate } } });
   if (role.audience !== "STOREFRONT") throw new DomainError("ROLE_AUDIENCE_MISMATCH", "The Affiliate role must be a storefront role");
   await tx.customerRole.upsert({
     where: { customerId_roleId: { customerId: profile.customerId, roleId: role.id } },
@@ -247,7 +247,7 @@ export async function decide(actor: Actor, affiliateId: string, to: AffiliateSta
       });
       // the role goes with the account's affiliate status; suspended affiliates keep it so they see the notice
       if (to === "REJECTED" || to === "CLOSED") {
-        const role = await tx.role.findUniqueOrThrow({ where: { name: SYSTEM_ROLE.affiliate } });
+        const role = await tx.role.findUniqueOrThrow({ where: { tenantId_name: { tenantId: currentTenantId(), name: SYSTEM_ROLE.affiliate } } });
         await tx.customerRole.deleteMany({ where: { customerId: profile.customerId, roleId: role.id } });
       }
       await writeEvent(tx, decisionEvents[to] ?? "affiliate.updated", { affiliateId, customerId: profile.customerId, reason }, actor);
@@ -300,7 +300,10 @@ export async function recordClick(input: {
   userAgent?: string;
 }) {
   const code = normalizeRefCode(input.code);
-  const link = await prisma.affiliateLink.findUnique({ where: { code }, select: { affiliateId: true, status: true, affiliate: { select: { status: true } } } });
+  const link = await prisma.affiliateLink.findUnique({
+    where: { tenantId_code: { tenantId: currentTenantId(), code } },
+    select: { affiliateId: true, status: true, affiliate: { select: { status: true } } },
+  });
   if (!link || link.status !== "ACTIVE" || link.affiliate.status !== "ACTIVE") return { valid: false };
   // no raw IPs stored: a daily-salted hash is enough to spot click spikes from one source
   const day = new Date().toISOString().slice(0, 10);

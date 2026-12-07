@@ -3,6 +3,7 @@
 // APP_ENCRYPTION_KEY (AES-256-GCM, core/crypto.ts) and never returned; only its last 4 characters.
 model AiKey {
   id           String    @id @default(cuid())
+  tenantId     String    @default("demo")
   provider     String    @default("gemini")
   name         String
   encryptedKey String
@@ -16,4 +17,5 @@ model AiKey {
   updatedAt    DateTime  @updatedAt
 
   @@index([provider])
+  @@index([tenantId])
 }

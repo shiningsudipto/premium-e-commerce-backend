@@ -116,6 +116,7 @@ model InventoryAdjustment {
 
 model Cart {
   id                  String     @id @default(cuid())
+  tenantId            String     @default("demo")
   status              CartStatus @default(ACTIVE)
   customerId          String?
   customer            Customer?  @relation(fields: [customerId], references: [id])
@@ -149,6 +150,7 @@ model Cart {
   @@index([customerId, status])
   @@index([guestId, status])
   @@index([status, updatedAt])
+  @@index([tenantId])
 }
 
 model CartLine {
@@ -166,6 +168,7 @@ model CartLine {
 
 model Order {
   id                 String                @id @default(cuid())
+  tenantId           String                @default("demo")
   // human-readable number from a Postgres sequence (D6: display format via setting)
   number             Int                   @unique @default(autoincrement())
   status             OrderStatus           @default(PENDING_PAYMENT)
@@ -349,6 +352,7 @@ model Refund {
 
 model ShippingZone {
   id        String         @id @default(cuid())
+  tenantId  String         @default("demo")
   name      String
   // ISO 3166-1 alpha-2 codes
   countries String[]
@@ -356,6 +360,8 @@ model ShippingZone {
   rates     ShippingRate[]
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
+
+  @@index([tenantId])
 }
 
 model ShippingRate {
@@ -386,6 +392,7 @@ model ShippingRate {
 
 model TaxRate {
   id         String    @id @default(cuid())
+  tenantId   String    @default("demo")
   // null = applies to products without a tax class
   taxClassId String?
   taxClass   TaxClass? @relation(fields: [taxClassId], references: [id], onDelete: Cascade)
@@ -401,4 +408,5 @@ model TaxRate {
   updatedAt  DateTime  @updatedAt
 
   @@index([country])
+  @@index([tenantId])
 }

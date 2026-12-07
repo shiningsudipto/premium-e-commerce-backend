@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { prisma } from "../lib/prisma.js";
+import { currentTenantId, prisma } from "../lib/prisma.js";
 import type { Actor } from "./actor.js";
 import { TtlCache } from "./cache.js";
 import { DomainError } from "./errors.js";
@@ -46,7 +46,7 @@ export function clearFlagCache() {
 }
 
 async function allFlags() {
-  return cache.get("all", async () => {
+  return cache.get(currentTenantId(), async () => {
     const rows = await prisma.featureFlag.findMany();
     return new Map(rows.map((r) => [r.key, { ...r, targeting: flagTargeting.catch({}).parse(r.targeting) } satisfies FlagRow]));
   });

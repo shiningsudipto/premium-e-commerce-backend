@@ -3,7 +3,7 @@ import type { Actor } from "../../core/actor.js";
 import { DomainError } from "../../core/errors.js";
 import { writeEvent } from "../../core/outbox.js";
 import type { Prisma } from "../../generated/prisma/client.js";
-import { prisma } from "../../lib/prisma.js";
+import { currentTenantId, prisma } from "../../lib/prisma.js";
 import { loadOwnedCart, viewCart, viewLoadedCart, type CartView } from "../cart/cart.service.js";
 import { reserve } from "../inventory/inventory.service.js";
 import { attributeOrder } from "../affiliates/affiliates.service.js";
@@ -41,12 +41,16 @@ function assertReady(cart: CartView) {
 
 // Guests get a password-less customer record so they can claim the order by registering later.
 async function guestCustomerId(tx: Tx, email: string): Promise<string | null> {
+  const tenantId = currentTenantId();
   // Two guest orders with the same email can run at once; a plain insert would make the
   // second fail on the unique email (and a failed statement aborts the transaction).
   await tx.$executeRaw`
-    INSERT INTO "Customer" ("id", "email", "tags", "updatedAt") VALUES (gen_random_uuid()::text, ${email}, '{}', now())
-    ON CONFLICT ("email") DO NOTHING`;
-  const row = await tx.customer.findUniqueOrThrow({ where: { email }, select: { id: true, passwordHash: true } });
+    INSERT INTO "Customer" ("id", "tenantId", "email", "tags", "updatedAt") VALUES (gen_random_uuid()::text, ${tenantId}, ${email}, '{}', now())
+    ON CONFLICT ("tenantId", "email") DO NOTHING`;
+  const row = await tx.customer.findUniqueOrThrow({
+    where: { tenantId_email: { tenantId, email } },
+    select: { id: true, passwordHash: true },
+  });
   return row.passwordHash ? null : row.id;
 }
 

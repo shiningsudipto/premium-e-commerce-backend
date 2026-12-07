@@ -4,7 +4,8 @@ import { hashPassword } from "../../core/crypto.js";
 import { DomainError } from "../../core/errors.js";
 import { logger } from "../../core/logger.js";
 import { defaultRoles, SYSTEM_ROLE } from "../../core/permissions.js";
-import { prisma } from "../../lib/prisma.js";
+import { basePrisma, DEFAULT_TENANT_ID, PLATFORM_TENANT_ID, prisma, runWithTenant } from "../../lib/prisma.js";
+import { ensureEmailTemplates } from "../../scripts/email-templates.js";
 
 // Common reserved subdomains and platform paths
 export const RESERVED_SLUGS = new Set([
@@ -245,8 +246,8 @@ export async function provisionStoreTenant(input: ProvisionInput) {
 
   logger.info({ slug, storeName, email, plan }, "provisioning new SaaS store tenant");
 
-  // Record tenant in database registry and ensure an owner AdminUser exists for login
-  const tenant = await prisma.$transaction(async (tx) => {
+  // Record tenant in database registry and seed isolated tenant defaults + Owner AdminUser
+  const tenant = await basePrisma.$transaction(async (tx) => {
     const created = await tx.storeTenant.create({
       data: {
         slug,
@@ -264,41 +265,65 @@ export async function provisionStoreTenant(input: ProvisionInput) {
       },
     });
 
-    const ownerDef = defaultRoles.find((r) => r.name === SYSTEM_ROLE.owner) ?? {
-      name: SYSTEM_ROLE.owner,
-      audience: "STAFF" as const,
-      description: "Full access to store settings, staff, and billing",
-      permissions: ["*"],
-      mfaRequired: false,
-    };
-    const ownerRole = await tx.role.upsert({
-      where: { name: SYSTEM_ROLE.owner },
-      create: { ...ownerDef, isSystem: true },
-      update: {},
+    const tenantId = created.id;
+    let ownerRoleId = "";
+    for (const def of defaultRoles) {
+      if (def.name === SYSTEM_ROLE.superAdmin) continue;
+      const role = await tx.role.upsert({
+        where: { tenantId_name: { tenantId, name: def.name } },
+        create: { ...def, tenantId, isSystem: true },
+        update: {},
+      });
+      if (def.name === SYSTEM_ROLE.owner) ownerRoleId = role.id;
+    }
+
+    const priceList = await tx.priceList.create({
+      data: { tenantId, handle: "bdt-base", name: "BDT base prices", currency: "BDT" },
+    });
+    await tx.market.create({
+      data: {
+        tenantId,
+        handle: "bd",
+        name: "Bangladesh",
+        currency: "BDT",
+        defaultLocale: "en",
+        locales: ["en", "bn"],
+        countries: ["BD"],
+        taxInclusive: true,
+        priceListId: priceList.id,
+        isDefault: true,
+      },
+    });
+    await tx.channel.create({
+      data: { tenantId, handle: "web", name: "Web store", isDefault: true },
+    });
+    await tx.location.create({
+      data: { tenantId, handle: "main-warehouse", name: "Main warehouse", isDefault: true, address: { city: "Dhaka", country: "BD" } },
+    });
+    await tx.setting.createMany({
+      data: [
+        { tenantId, key: "store.name", scope: "GLOBAL", scopeId: "", value: storeName },
+        { tenantId, key: "store.support_email", scope: "GLOBAL", scopeId: "", value: email },
+      ],
     });
 
-    const existingAdmin = await tx.adminUser.findUnique({ where: { email } });
-    if (existingAdmin) {
-      if (input.ownerPassword) {
-        await tx.adminUser.update({
-          where: { id: existingAdmin.id },
-          data: { passwordHash, status: "ACTIVE" },
-        });
-      }
-    } else {
-      await tx.adminUser.create({
-        data: {
-          email,
-          name: storeName,
-          passwordHash,
-          status: "ACTIVE",
-          roles: { create: { roleId: ownerRole.id } },
-        },
-      });
-    }
+    await tx.adminUser.create({
+      data: {
+        tenantId,
+        email,
+        name: storeName,
+        passwordHash,
+        status: "ACTIVE",
+        roles: { create: { roleId: ownerRoleId } },
+      },
+    });
 
     return created;
   });
+
+  await runWithTenant(tenant.id, () => ensureEmailTemplates()).catch((err) =>
+    logger.warn({ err: (err as Error)?.message, tenantId: tenant.id }, "failed to seed email templates for tenant"),
+  );
 
   return {
     id: tenant.id,
@@ -320,8 +345,10 @@ const PLANS_SETTING_KEY = "platform.plans";
 
 export async function getPlatformPlans(): Promise<PlatformPlan[]> {
   try {
-    const row = await prisma.setting.findUnique({
-      where: { key_scope_scopeId: { key: PLANS_SETTING_KEY, scope: "GLOBAL", scopeId: "" } },
+    const row = await basePrisma.setting.findUnique({
+      where: {
+        tenantId_key_scope_scopeId: { tenantId: PLATFORM_TENANT_ID, key: PLANS_SETTING_KEY, scope: "GLOBAL", scopeId: "" },
+      },
     });
     if (row && Array.isArray(row.value) && row.value.length > 0) {
       return (row.value as Array<Partial<PlatformPlan> & { id: string }>).map((saved) => {
@@ -368,9 +395,11 @@ export async function updatePlatformPlan(id: string, patch: UpdatePlanInput): Pr
     ...(patch.features !== undefined ? { features: patch.features.map((f) => f.trim()).filter(Boolean) } : {}),
   };
   const next = plans.map((p, i) => (i === idx ? updated : patch.popular ? { ...p, popular: false } : p));
-  await prisma.setting.upsert({
-    where: { key_scope_scopeId: { key: PLANS_SETTING_KEY, scope: "GLOBAL", scopeId: "" } },
-    create: { key: PLANS_SETTING_KEY, scope: "GLOBAL", scopeId: "", value: next },
+  await basePrisma.setting.upsert({
+    where: {
+      tenantId_key_scope_scopeId: { tenantId: PLATFORM_TENANT_ID, key: PLANS_SETTING_KEY, scope: "GLOBAL", scopeId: "" },
+    },
+    create: { tenantId: PLATFORM_TENANT_ID, key: PLANS_SETTING_KEY, scope: "GLOBAL", scopeId: "", value: next },
     update: { value: next, version: { increment: 1 } },
   });
   return updated;
@@ -548,9 +577,11 @@ export async function updateTenant(
     else nextMeta.maxBlogs = patch.maxBlogs;
   }
 
-  const updated = await prisma.$transaction(async (tx) => {
+  const updated = await basePrisma.$transaction(async (tx) => {
     if (nextEmail && nextEmail !== existing.ownerEmail.toLowerCase()) {
-      const taken = await tx.adminUser.findUnique({ where: { email: nextEmail } });
+      const taken = await tx.adminUser.findUnique({
+        where: { tenantId_email: { tenantId: id, email: nextEmail } },
+      });
       if (taken) {
         throw new DomainError("CONFLICT", `Email '${nextEmail}' is already used by another admin account`);
       }
@@ -583,7 +614,7 @@ export async function updateTenant(
 
     if (nextEmail !== undefined || passwordHash !== undefined) {
       const currentAdmin = await tx.adminUser.findUnique({
-        where: { email: existing.ownerEmail.toLowerCase() },
+        where: { tenantId_email: { tenantId: id, email: existing.ownerEmail.toLowerCase() } },
       });
       if (currentAdmin) {
         await tx.adminUser.update({
@@ -602,12 +633,13 @@ export async function updateTenant(
           mfaRequired: false,
         };
         const ownerRole = await tx.role.upsert({
-          where: { name: SYSTEM_ROLE.owner },
-          create: { ...ownerDef, isSystem: true },
+          where: { tenantId_name: { tenantId: id, name: SYSTEM_ROLE.owner } },
+          create: { ...ownerDef, tenantId: id, isSystem: true },
           update: {},
         });
         await tx.adminUser.create({
           data: {
+            tenantId: id,
             email: nextEmail ?? existing.ownerEmail.toLowerCase(),
             name: row.name,
             passwordHash,

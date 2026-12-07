@@ -8,7 +8,7 @@ import { writeEvent } from "../../core/outbox.js";
 import { hasPermission } from "../../core/permissions.js";
 import { clearSettingsCache } from "../../core/settings.js";
 import type { Prisma } from "../../generated/prisma/client.js";
-import { prisma } from "../../lib/prisma.js";
+import { currentTenantId, prisma } from "../../lib/prisma.js";
 
 const SECRET_MASK = "••••••••";
 
@@ -57,7 +57,7 @@ export async function setSetting(actor: Actor, input: { key: string; scope: Scop
   if (input.scope !== "global" && !scopeId) throw new DomainError("BAD_REQUEST", "scopeId is required for channel/market scope");
 
   const row = await prisma.$transaction(async (tx) => {
-    const where = { key_scope_scopeId: { key: input.key, scope, scopeId } };
+    const where = { tenantId_key_scope_scopeId: { tenantId: currentTenantId(), key: input.key, scope, scopeId } };
     const before = await tx.setting.findUnique({ where });
     if (before && input.version !== undefined && before.version !== input.version) {
       throw new DomainError("VERSION_CONFLICT", "Setting was changed by someone else; reload");
@@ -85,7 +85,9 @@ export async function resetSetting(actor: Actor, input: { key: string; scope: Sc
   const scope = input.scope.toUpperCase() as "GLOBAL" | "CHANNEL" | "MARKET";
   const scopeId = input.scope === "global" ? "" : (input.scopeId ?? "");
   await prisma.$transaction(async (tx) => {
-    const before = await tx.setting.findUnique({ where: { key_scope_scopeId: { key: input.key, scope, scopeId } } });
+    const before = await tx.setting.findUnique({
+      where: { tenantId_key_scope_scopeId: { tenantId: currentTenantId(), key: input.key, scope, scopeId } },
+    });
     if (!before) return;
     await tx.setting.delete({ where: { id: before.id } });
     await recordAudit(tx, actor, { action: "setting.reset", entityType: "Setting", entityId: `${input.key}|${scope}|${scopeId}`, before: before.value });
@@ -130,7 +132,8 @@ export async function upsertFlag(
   input: { description?: string; owner?: string | null; enabled?: boolean; killSwitch?: boolean; targeting?: FlagTargeting; version?: number },
 ) {
   const flag = await prisma.$transaction(async (tx) => {
-    const before = await tx.featureFlag.findUnique({ where: { key } });
+    const tenantId = currentTenantId();
+    const before = await tx.featureFlag.findUnique({ where: { tenantId_key: { tenantId, key } } });
     if (before && input.version !== undefined && before.version !== input.version) {
       throw new DomainError("VERSION_CONFLICT", "Flag was changed by someone else; reload");
     }
@@ -138,7 +141,7 @@ export async function upsertFlag(
     const targeting = (input.targeting ? flagTargeting.parse(input.targeting) : undefined) as Prisma.InputJsonValue | undefined;
     const saved = before
       ? await tx.featureFlag.update({
-          where: { key },
+          where: { id: before.id },
           data: {
             description: input.description,
             owner: input.owner,
@@ -167,7 +170,7 @@ export async function upsertFlag(
 }
 
 export async function getFlagOrThrow(key: string) {
-  const flag = await prisma.featureFlag.findUnique({ where: { key } });
+  const flag = await prisma.featureFlag.findUnique({ where: { tenantId_key: { tenantId: currentTenantId(), key } } });
   if (!flag) throw notFound("Flag");
   return flag;
 }

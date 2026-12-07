@@ -13,6 +13,7 @@ import { logger } from "./core/logger.js";
 import { connectMongo } from "./mongo/connection.js";
 import { rateLimiters } from "./core/rate-limit.js";
 import { correlationId, resolveMarket } from "./core/request-context.js";
+import { resolveTenant } from "./core/tenant-context.js";
 import { healthRouter } from "./modules/health/health.routes.js";
 import { routers } from "./routes.js";
 
@@ -71,6 +72,7 @@ export function createApp() {
   }
 
   app.use(cookieParser());
+  app.use(resolveTenant);
   app.use(authenticate);
   app.use(requireAllowedOrigin);
   // API keys share one per-key budget across every route they can reach

@@ -4,7 +4,7 @@ import { recordAudit } from "../../core/audit.js";
 import { DomainError, notFound } from "../../core/errors.js";
 import { writeEvent } from "../../core/outbox.js";
 import { Prisma } from "../../generated/prisma/client.js";
-import { prisma } from "../../lib/prisma.js";
+import { currentTenantId, prisma } from "../../lib/prisma.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -19,7 +19,7 @@ export async function upsertRedirect(tx: Tx, who: Actor | ActorRef, input: { fro
   // a path that now has real content again must not keep redirecting away
   await tx.redirect.deleteMany({ where: { fromPath: input.toPath } });
   const row = await tx.redirect.upsert({
-    where: { fromPath: input.fromPath },
+    where: { tenantId_fromPath: { tenantId: currentTenantId(), fromPath: input.fromPath } },
     create: { fromPath: input.fromPath, toPath: input.toPath, statusCode: input.statusCode ?? 301, isActive: input.isActive ?? true },
     update: { toPath: input.toPath, statusCode: input.statusCode ?? 301, isActive: input.isActive ?? true },
   });
@@ -60,11 +60,12 @@ export const menuItem: z.ZodType<MenuItem> = z.lazy(() =>
 
 export async function upsertMenu(actor: Actor, handle: string, input: { name: string; items: MenuItem[]; version?: number }) {
   return prisma.$transaction(async (tx) => {
-    const before = await tx.menu.findUnique({ where: { handle } });
+    const tenantId = currentTenantId();
+    const before = await tx.menu.findUnique({ where: { tenantId_handle: { tenantId, handle } } });
     if (before && input.version !== undefined && before.version !== input.version) throw new DomainError("VERSION_CONFLICT", "Menu was changed; reload");
     const items = input.items as unknown as Prisma.InputJsonValue;
     const saved = before
-      ? await tx.menu.update({ where: { handle }, data: { name: input.name, items, version: { increment: 1 } } })
+      ? await tx.menu.update({ where: { tenantId_handle: { tenantId, handle } }, data: { name: input.name, items, version: { increment: 1 } } })
       : await tx.menu.create({ data: { handle, name: input.name, items } });
     await recordAudit(tx, actor, { action: "menu.updated", entityType: "Menu", entityId: saved.id, before, after: saved });
     await writeEvent(tx, "menu.updated", { handle }, actor);

@@ -1,4 +1,4 @@
-import { prisma } from "../lib/prisma.js";
+import { currentTenantId, prisma } from "../lib/prisma.js";
 
 // The customer emails the store sends, in English and Bangla (spec §5.13, §9.6). They're only
 // starting points: staff edit them in admin → Notifications, and ensureEmailTemplates() never
@@ -219,8 +219,9 @@ export const emailTemplates: EmailTemplate[] = [
 // Creates the templates that don't exist yet; existing ones (edited in admin) are left alone.
 export async function ensureEmailTemplates(): Promise<{ created: string[] }> {
   const created: string[] = [];
+  const tenantId = currentTenantId();
   for (const t of emailTemplates) {
-    const where = { key_channel_locale: { key: t.key, channel: "EMAIL" as const, locale: t.locale } };
+    const where = { tenantId_key_channel_locale: { tenantId, key: t.key, channel: "EMAIL" as const, locale: t.locale } };
     if (await prisma.notificationTemplate.findUnique({ where, select: { id: true } })) continue;
     await prisma.notificationTemplate.create({
       data: { key: t.key, channel: "EMAIL", locale: t.locale, subject: t.subject, bodyHtml: t.html, bodyText: t.text },

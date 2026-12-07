@@ -6,7 +6,7 @@ import { ApiRouter } from "../../core/http.js";
 import { translateMenuItems, type MenuTranslation } from "../translations/translations.engine.js";
 import { translationFor, wantsTranslation } from "../translations/translations.service.js";
 import { cursorQuery, pageArgs, pageOf, toPage } from "../../core/pagination.js";
-import { prisma } from "../../lib/prisma.js";
+import { currentTenantId, prisma } from "../../lib/prisma.js";
 import * as content from "./content.service.js";
 
 const redirect = z.object({
@@ -105,7 +105,7 @@ export const storeContentRouter = new ApiRouter("/v1/store", "Store content")
     params: handleParam,
     response: z.object({ handle: z.string(), name: z.string(), items: z.unknown() }),
     handler: async ({ params, ctx }) => {
-      const menu = await prisma.menu.findUnique({ where: { handle: params.handle } });
+      const menu = await prisma.menu.findUnique({ where: { tenantId_handle: { tenantId: currentTenantId(), handle: params.handle } } });
       if (!menu) throw notFound("Menu");
       if (!wantsTranslation(ctx)) return menu;
       // labels in the shopper's language, matched by their English text

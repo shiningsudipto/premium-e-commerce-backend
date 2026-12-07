@@ -11,7 +11,7 @@ import { signToken, verifyToken } from "../../core/tokens.js";
 import { writeEvent } from "../../core/outbox.js";
 import { SYSTEM_ROLE } from "../../core/permissions.js";
 import type { TokenAudience } from "../../generated/prisma/enums.js";
-import { prisma } from "../../lib/prisma.js";
+import { basePrisma, currentTenantId, DEFAULT_TENANT_ID, PLATFORM_TENANT_ID, prisma } from "../../lib/prisma.js";
 import { storefrontUrl } from "../notifications/notifications.service.js";
 
 export type Session = {
@@ -117,10 +117,12 @@ export async function registerCustomer(
 ) {
   const email = input.email.toLowerCase();
   const passwordHash = await hashPassword(input.password);
-  const customerRole = await prisma.role.findUniqueOrThrow({ where: { name: SYSTEM_ROLE.customer } });
+  const customerRole = await prisma.role.findUniqueOrThrow({
+    where: { tenantId_name: { tenantId: currentTenantId(), name: SYSTEM_ROLE.customer } },
+  });
 
   const customer = await prisma.$transaction(async (tx) => {
-    const existing = await tx.customer.findUnique({ where: { email } });
+    const existing = await tx.customer.findUnique({ where: { tenantId_email: { tenantId: currentTenantId(), email } } });
     if (existing?.passwordHash) throw new DomainError("ALREADY_EXISTS", "An account with this email already exists");
     // a guest who checked out earlier has a password-less record: claim it
     const row = existing
@@ -151,7 +153,7 @@ export async function registerCustomer(
 
 export async function loginCustomer(email: string, password: string, client: ClientInfo) {
   const customer = await prisma.customer.findUnique({
-    where: { email: email.toLowerCase() },
+    where: { tenantId_email: { tenantId: currentTenantId(), email: email.toLowerCase() } },
     select: { id: true, passwordHash: true, archivedAt: true, roles: { select: { role: { select: { name: true } } } } },
   });
   const ok = await verifyPassword(customer?.passwordHash ?? DUMMY_HASH, password);
@@ -186,7 +188,9 @@ export async function refreshCustomer(raw: string, client: ClientInfo): Promise<
 }
 
 export async function requestPasswordReset(email: string, where: { locale?: string; marketId?: string } = {}) {
-  const customer = await prisma.customer.findUnique({ where: { email: email.toLowerCase() } });
+  const customer = await prisma.customer.findUnique({
+    where: { tenantId_email: { tenantId: currentTenantId(), email: email.toLowerCase() } },
+  });
   // same response whether or not the account exists
   if (!customer || customer.archivedAt) return;
   const raw = randomToken(32);
@@ -235,10 +239,18 @@ export type AdminLoginResult = { status: "authenticated"; session: Session } | {
 const MFA_TOKEN_TTL = 5 * 60;
 
 export async function loginAdmin(email: string, password: string, client: ClientInfo): Promise<AdminLoginResult> {
-  const user = await prisma.adminUser.findUnique({
-    where: { email: email.toLowerCase() },
+  const normalized = email.toLowerCase();
+  const tenantId = currentTenantId();
+  let user = await basePrisma.adminUser.findUnique({
+    where: { tenantId_email: { tenantId, email: normalized } },
     include: { roles: { include: { role: true } } },
   });
+  if (!user && tenantId === DEFAULT_TENANT_ID) {
+    user = await basePrisma.adminUser.findUnique({
+      where: { tenantId_email: { tenantId: PLATFORM_TENANT_ID, email: normalized } },
+      include: { roles: { include: { role: true } } },
+    });
+  }
   const ok = await verifyPassword(user?.passwordHash ?? DUMMY_HASH, password);
   if (!user || !ok) throw new DomainError("INVALID_CREDENTIALS", "Email or password is incorrect");
   if (user.status !== "ACTIVE") throw new DomainError("ACCOUNT_DISABLED", "This staff account is disabled");

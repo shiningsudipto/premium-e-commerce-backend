@@ -1,4 +1,5 @@
 import type { Prisma } from "../generated/prisma/client.js";
+import { currentTenantId } from "../lib/prisma.js";
 import { actorRef, type Actor, type ActorRef } from "./actor.js";
 import { currentCorrelationId } from "./logger.js";
 
@@ -7,6 +8,7 @@ export const OUTBOX_CHANNEL = "outbox_events";
 // Envelope delivered to subscribers (spec §11.2).
 export type DomainEvent<T = Record<string, unknown>> = {
   id: string;
+  tenantId?: string;
   type: string;
   version: number;
   occurredAt: string;
@@ -23,6 +25,7 @@ type Tx = Prisma.TransactionClient;
 export async function writeEvent(tx: Tx, type: string, data: Record<string, unknown>, actor: Actor | ActorRef, version = 1): Promise<string> {
   const event = await tx.outboxEvent.create({
     data: {
+      tenantId: currentTenantId(),
       type,
       version,
       payload: data as Prisma.InputJsonValue,

@@ -48,18 +48,23 @@ enum CustomFieldEntity {
 
 model ProductType {
   id         String                 @id @default(cuid())
-  handle     String                 @unique
+  tenantId   String                 @default("demo")
+  handle     String
   name       String
   attributes ProductTypeAttribute[]
   products   Product[]
   createdAt  DateTime               @default(now())
   updatedAt  DateTime               @updatedAt
+
+  @@unique([tenantId, handle])
+  @@index([tenantId])
 }
 
 model AttributeDefinition {
   id           String                 @id @default(cuid())
+  tenantId     String                 @default("demo")
   // key used in Product.attributes JSON
-  handle       String                 @unique
+  handle       String
   label        String
   type         AttributeType
   // allowed values for SELECT / MULTI_SELECT / COLOR: [{ value, label, swatch? }]
@@ -71,6 +76,9 @@ model AttributeDefinition {
   productTypes ProductTypeAttribute[]
   createdAt    DateTime               @default(now())
   updatedAt    DateTime               @updatedAt
+
+  @@unique([tenantId, handle])
+  @@index([tenantId])
 }
 
 model ProductTypeAttribute {
@@ -86,15 +94,20 @@ model ProductTypeAttribute {
 
 model TaxClass {
   id       String    @id @default(cuid())
-  handle   String    @unique
+  tenantId String    @default("demo")
+  handle   String
   name     String
   products Product[]
   rates    TaxRate[]
+
+  @@unique([tenantId, handle])
+  @@index([tenantId])
 }
 
 model Product {
   id                String                   @id @default(cuid())
-  handle            String                   @unique
+  tenantId          String                   @default("demo")
+  handle            String
   status            ProductStatus            @default(DRAFT)
   productTypeId     String?
   productType       ProductType?             @relation(fields: [productTypeId], references: [id])
@@ -134,9 +147,11 @@ model Product {
   createdAt         DateTime                 @default(now())
   updatedAt         DateTime                 @updatedAt
 
+  @@unique([tenantId, handle])
   @@index([status, publishAt])
   @@index([searchVector], type: Gin)
   @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "Product_title_trgm_idx")
+  @@index([tenantId])
 }
 
 model ProductChannel {
@@ -162,9 +177,10 @@ model ProductMedia {
 
 model Variant {
   id           String           @id @default(cuid())
+  tenantId     String           @default("demo")
   productId    String
   product      Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
-  sku          String           @unique
+  sku          String
   title        String
   // { "Color": "Tan", "Size": "L" }
   optionValues Json             @default("{}")
@@ -181,12 +197,15 @@ model Variant {
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
 
+  @@unique([tenantId, sku])
   @@index([productId])
+  @@index([tenantId])
 }
 
 model Category {
   id           String            @id @default(cuid())
-  handle       String            @unique
+  tenantId     String            @default("demo")
+  handle       String
   name         String
   description  Json?
   parentId     String?
@@ -201,7 +220,9 @@ model Category {
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
 
+  @@unique([tenantId, handle])
   @@index([parentId])
+  @@index([tenantId])
 }
 
 model ProductCategory {
@@ -217,7 +238,8 @@ model ProductCategory {
 
 model Collection {
   id           String              @id @default(cuid())
-  handle       String              @unique
+  tenantId     String              @default("demo")
+  handle       String
   title        String
   description  Json?
   type         CollectionType      @default(MANUAL)
@@ -231,6 +253,9 @@ model Collection {
   version      Int                 @default(0)
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
+
+  @@unique([tenantId, handle])
+  @@index([tenantId])
 }
 
 model CollectionProduct {
@@ -246,7 +271,8 @@ model CollectionProduct {
 
 model PriceList {
   id              String          @id @default(cuid())
-  handle          String          @unique
+  tenantId        String          @default("demo")
+  handle          String
   name            String
   currency        String          @db.Char(3)
   status          PriceListStatus @default(ACTIVE)
@@ -263,6 +289,9 @@ model PriceList {
   version         Int             @default(0)
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
+
+  @@unique([tenantId, handle])
+  @@index([tenantId])
 }
 
 model Price {
@@ -283,6 +312,7 @@ model Price {
 
 model CustomFieldDefinition {
   id                String            @id @default(cuid())
+  tenantId          String            @default("demo")
   entityType        CustomFieldEntity
   key               String
   label             String
@@ -295,5 +325,6 @@ model CustomFieldDefinition {
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
 
-  @@unique([entityType, key])
+  @@unique([tenantId, entityType, key])
+  @@index([tenantId])
 }

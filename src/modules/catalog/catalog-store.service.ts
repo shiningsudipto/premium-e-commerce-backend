@@ -2,7 +2,7 @@ import type { Actor } from "../../core/actor.js";
 import { notFound } from "../../core/errors.js";
 import type { RequestContext } from "../../core/request-context.js";
 import { Prisma } from "../../generated/prisma/client.js";
-import { prisma } from "../../lib/prisma.js";
+import { currentTenantId, prisma } from "../../lib/prisma.js";
 import { availability } from "../inventory/inventory.service.js";
 import type { ResolvedPrice } from "../pricing/pricing.engine.js";
 import { orderedListIds, pricingContext, resolvePrices } from "../pricing/pricing.service.js";
@@ -77,7 +77,7 @@ function ruleCondition(rule: { field: string; op: string; value: string; attribu
 type Scope = { where: Prisma.Sql; position: Prisma.Sql; rank: Prisma.Sql };
 
 async function scopeFor(query: ListingQuery, channelId: string): Promise<Scope> {
-  const where: Prisma.Sql[] = [visible(channelId)];
+  const where: Prisma.Sql[] = [sql`p."tenantId" = ${currentTenantId()}`, visible(channelId)];
   let position: Prisma.Sql = sql`NULL::int`;
   let rank: Prisma.Sql = sql`0::float`;
 

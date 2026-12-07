@@ -5,7 +5,7 @@ import { writeEvent } from "../../core/outbox.js";
 import { pageArgs, toPage, type CursorQuery } from "../../core/pagination.js";
 import { slugify } from "../../core/text.js";
 import { Prisma, type OversellPolicy, type ProductStatus } from "../../generated/prisma/client.js";
-import { prisma } from "../../lib/prisma.js";
+import { currentTenantId, prisma } from "../../lib/prisma.js";
 import { redirectOnHandleChange } from "../content/content.service.js";
 import { validateCustomFields } from "../custom-fields/custom-fields.service.js";
 import { adjust } from "../inventory/inventory.service.js";
@@ -478,7 +478,10 @@ export type ImportedProduct = {
 export async function importProduct(actor: Actor, p: ImportedProduct, priceListId: string) {
   return prisma.$transaction(
     async (tx) => {
-      const existing = await tx.product.findUnique({ where: { handle: p.handle }, include: { variants: true } });
+      const existing = await tx.product.findUnique({
+        where: { tenantId_handle: { tenantId: currentTenantId(), handle: p.handle } },
+        include: { variants: true },
+      });
       const description = p.description ? ({ type: "text", text: p.description } as Prisma.InputJsonValue) : undefined;
       const product = existing
         ? await tx.product.update({

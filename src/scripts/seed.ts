@@ -6,7 +6,7 @@ import type { Actor } from "../core/actor.js";
 import { hashPassword } from "../core/crypto.js";
 import { launchFlags } from "../core/flags.js";
 import { defaultRoles, SYSTEM_ROLE } from "../core/permissions.js";
-import { prisma } from "../lib/prisma.js";
+import { basePrisma, DEFAULT_TENANT_ID, PLATFORM_TENANT_ID, prisma } from "../lib/prisma.js";
 import { ensureEmailTemplates } from "./email-templates.js";
 import { createProduct, setProductStatus } from "../modules/catalog/product.service.js";
 
@@ -14,9 +14,10 @@ const system: Actor = { type: "system", id: "seed" };
 
 async function roles() {
   for (const role of defaultRoles) {
-    await prisma.role.upsert({
-      where: { name: role.name },
-      create: { ...role, isSystem: true },
+    const tenantId = role.name === SYSTEM_ROLE.superAdmin ? PLATFORM_TENANT_ID : DEFAULT_TENANT_ID;
+    await basePrisma.role.upsert({
+      where: { tenantId_name: { tenantId, name: role.name } },
+      create: { ...role, tenantId, isSystem: true },
       update: role.name === SYSTEM_ROLE.superAdmin ? { permissions: role.permissions } : {},
     });
   }
@@ -24,11 +25,11 @@ async function roles() {
 
 async function owner() {
   const email = (process.env.SEED_OWNER_EMAIL ?? "owner@example.com").toLowerCase();
-  if (await prisma.adminUser.findUnique({ where: { email } })) return null;
+  if (await basePrisma.adminUser.findUnique({ where: { tenantId_email: { tenantId: DEFAULT_TENANT_ID, email } } })) return null;
   const password = process.env.SEED_OWNER_PASSWORD ?? randomBytes(12).toString("base64url");
-  const ownerRole = await prisma.role.findUniqueOrThrow({ where: { name: SYSTEM_ROLE.owner } });
-  await prisma.adminUser.create({
-    data: { email, name: "Store Owner", passwordHash: await hashPassword(password), roles: { create: { roleId: ownerRole.id } } },
+  const ownerRole = await basePrisma.role.findUniqueOrThrow({ where: { tenantId_name: { tenantId: DEFAULT_TENANT_ID, name: SYSTEM_ROLE.owner } } });
+  await basePrisma.adminUser.create({
+    data: { tenantId: DEFAULT_TENANT_ID, email, name: "Store Owner", passwordHash: await hashPassword(password), roles: { create: { roleId: ownerRole.id } } },
   });
   return { email, password: process.env.SEED_OWNER_PASSWORD ? "(from SEED_OWNER_PASSWORD)" : password };
 }
@@ -37,34 +38,37 @@ async function superAdmin() {
   const email = process.env.SEED_SUPERADMIN_EMAIL?.trim().toLowerCase();
   if (!email) return null;
   const password = process.env.SEED_SUPERADMIN_PASSWORD?.trim() || randomBytes(12).toString("base64url");
-  const role = await prisma.role.findUniqueOrThrow({ where: { name: SYSTEM_ROLE.superAdmin } });
-  const existing = await prisma.adminUser.findUnique({ where: { email }, include: { roles: true } });
+  const role = await basePrisma.role.findUniqueOrThrow({ where: { tenantId_name: { tenantId: PLATFORM_TENANT_ID, name: SYSTEM_ROLE.superAdmin } } });
+  const existing = await basePrisma.adminUser.findUnique({
+    where: { tenantId_email: { tenantId: PLATFORM_TENANT_ID, email } },
+    include: { roles: true },
+  });
   if (existing) {
     if (process.env.SEED_SUPERADMIN_PASSWORD?.trim()) {
-      await prisma.adminUser.update({
+      await basePrisma.adminUser.update({
         where: { id: existing.id },
         data: { passwordHash: await hashPassword(password), status: "ACTIVE" },
       });
     }
     if (!existing.roles.some((r) => r.roleId === role.id)) {
-      await prisma.adminUserRole.create({ data: { userId: existing.id, roleId: role.id } });
+      await basePrisma.adminUserRole.create({ data: { userId: existing.id, roleId: role.id } });
     }
     return { email, password: "(from SEED_SUPERADMIN_PASSWORD)", updated: true };
   }
-  await prisma.adminUser.create({
-    data: { email, name: "Super Admin", passwordHash: await hashPassword(password), roles: { create: { roleId: role.id } } },
+  await basePrisma.adminUser.create({
+    data: { tenantId: PLATFORM_TENANT_ID, email, name: "Super Admin", passwordHash: await hashPassword(password), roles: { create: { roleId: role.id } } },
   });
   return { email, password: process.env.SEED_SUPERADMIN_PASSWORD ? "(from SEED_SUPERADMIN_PASSWORD)" : password, updated: false };
 }
 
 async function topology() {
   const priceList = await prisma.priceList.upsert({
-    where: { handle: "bdt-base" },
+    where: { tenantId_handle: { tenantId: DEFAULT_TENANT_ID, handle: "bdt-base" } },
     create: { handle: "bdt-base", name: "BDT base prices", currency: "BDT" },
     update: {},
   });
   await prisma.market.upsert({
-    where: { handle: "bd" },
+    where: { tenantId_handle: { tenantId: DEFAULT_TENANT_ID, handle: "bd" } },
     create: {
       handle: "bd",
       name: "Bangladesh",
@@ -78,9 +82,13 @@ async function topology() {
     },
     update: {},
   });
-  await prisma.channel.upsert({ where: { handle: "web" }, create: { handle: "web", name: "Web store", isDefault: true }, update: {} });
+  await prisma.channel.upsert({
+    where: { tenantId_handle: { tenantId: DEFAULT_TENANT_ID, handle: "web" } },
+    create: { handle: "web", name: "Web store", isDefault: true },
+    update: {},
+  });
   await prisma.location.upsert({
-    where: { handle: "main-warehouse" },
+    where: { tenantId_handle: { tenantId: DEFAULT_TENANT_ID, handle: "main-warehouse" } },
     create: { handle: "main-warehouse", name: "Main warehouse", isDefault: true, address: { city: "Dhaka", country: "BD" } },
     update: {},
   });
@@ -89,7 +97,11 @@ async function topology() {
 
 async function flags() {
   for (const key of launchFlags) {
-    await prisma.featureFlag.upsert({ where: { key }, create: { key, description: `Launch flag: ${key}`, enabled: false }, update: {} });
+    await prisma.featureFlag.upsert({
+      where: { tenantId_key: { tenantId: DEFAULT_TENANT_ID, key } },
+      create: { key, description: `Launch flag: ${key}`, enabled: false },
+      update: {},
+    });
   }
 }
 
@@ -240,7 +252,7 @@ async function growth() {
     { key: "promotion_methods", label: "How will you promote us?", type: "text", required: false },
   ].entries()) {
     await prisma.customFieldDefinition.upsert({
-      where: { entityType_key: { entityType: "AFFILIATE", key: f.key } },
+      where: { tenantId_entityType_key: { tenantId: DEFAULT_TENANT_ID, entityType: "AFFILIATE", key: f.key } },
       create: { entityType: "AFFILIATE", ...f, position: i },
       update: {},
     });

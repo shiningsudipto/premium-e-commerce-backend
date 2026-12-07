@@ -1,5 +1,5 @@
 import { DomainError, notFound } from "../../core/errors.js";
-import { prisma } from "../../lib/prisma.js";
+import { currentTenantId, prisma } from "../../lib/prisma.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 
 export type CoverMedia = {
@@ -180,7 +180,7 @@ export async function createAdminPost(input: {
 }) {
   await assertBlogQuota();
   const baseSlug = slugify(input.slug || input.title) || `post-${Date.now().toString(36)}`;
-  const existing = await prisma.blogPost.findUnique({ where: { slug: baseSlug } });
+  const existing = await prisma.blogPost.findUnique({ where: { tenantId_slug: { tenantId: currentTenantId(), slug: baseSlug } } });
   if (existing) throw new DomainError("ALREADY_EXISTS", `A post with slug "${baseSlug}" already exists`);
 
   const content = input.content ?? { type: "doc", content: [{ type: "paragraph" }] };
@@ -226,7 +226,7 @@ export async function updateAdminPost(
 
   const slug = slugify(input.slug?.trim() || input.title) || existing.slug;
   if (slug !== existing.slug) {
-    const taken = await prisma.blogPost.findUnique({ where: { slug } });
+    const taken = await prisma.blogPost.findUnique({ where: { tenantId_slug: { tenantId: currentTenantId(), slug } } });
     if (taken) throw new DomainError("ALREADY_EXISTS", `A post with slug "${slug}" already exists`);
   }
 

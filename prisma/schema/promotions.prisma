@@ -12,6 +12,7 @@ enum PromotionStatus {
 
 model Promotion {
   id                     String                @id @default(cuid())
+  tenantId               String                @default("demo")
   name                   String
   description            String?
   type                   PromotionType
@@ -40,14 +41,16 @@ model Promotion {
   updatedAt              DateTime              @updatedAt
 
   @@index([status, type])
+  @@index([tenantId])
 }
 
 model PromotionCode {
   id          String                @id @default(cuid())
+  tenantId    String                @default("demo")
   promotionId String
   promotion   Promotion             @relation(fields: [promotionId], references: [id], onDelete: Cascade)
   // stored upper-case; lookups are case-insensitive
-  code        String                @unique
+  code        String
   usageLimit  Int?
   usageCount  Int                   @default(0)
   isActive    Boolean               @default(true)
@@ -57,7 +60,9 @@ model PromotionCode {
   redemptions PromotionRedemption[]
   createdAt   DateTime              @default(now())
 
+  @@unique([tenantId, code])
   @@index([promotionId])
+  @@index([tenantId])
 }
 
 model PromotionRedemption {

@@ -9,6 +9,7 @@ enum DomainStatus {
 
 model Domain {
   id                String       @id @default(cuid())
+  tenantId          String       @default("demo")
   // lower-case, punycode for international names, no port or trailing dot
   hostname          String       @unique
   status            DomainStatus @default(PENDING)
@@ -24,4 +25,5 @@ model Domain {
   updatedAt         DateTime     @updatedAt
 
   @@index([status])
+  @@index([tenantId])
 }

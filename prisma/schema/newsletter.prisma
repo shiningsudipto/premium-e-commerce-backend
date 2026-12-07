@@ -8,8 +8,9 @@ enum NewsletterStatus {
 
 model NewsletterSubscriber {
   id             String           @id @default(cuid())
+  tenantId       String           @default("demo")
   // lower-cased
-  email          String           @unique
+  email          String
   status         NewsletterStatus @default(PENDING)
   // the shopper's language when they signed up (emails go out in it)
   locale         String?
@@ -24,5 +25,7 @@ model NewsletterSubscriber {
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
+  @@unique([tenantId, email])
   @@index([status, createdAt])
+  @@index([tenantId])
 }
