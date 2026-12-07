@@ -4,6 +4,7 @@ import { hashPassword } from "../../core/crypto.js";
 import { DomainError } from "../../core/errors.js";
 import { logger } from "../../core/logger.js";
 import { defaultRoles, SYSTEM_ROLE } from "../../core/permissions.js";
+import { clearTenantCache } from "../../core/tenant-context.js";
 import { basePrisma, DEFAULT_TENANT_ID, PLATFORM_TENANT_ID, prisma, runWithTenant } from "../../lib/prisma.js";
 import { ensureEmailTemplates } from "../../scripts/email-templates.js";
 
@@ -653,6 +654,7 @@ export async function updateTenant(
     return row;
   });
 
+  clearTenantCache();
   return serializeTenant(updated, plans);
 }
 
@@ -692,8 +694,9 @@ export async function assertBlogQuota() {
 }
 
 export async function deleteTenant(id: string) {
-  const existing = await prisma.storeTenant.findUnique({ where: { id } });
+  const existing = await basePrisma.storeTenant.findUnique({ where: { id } });
   if (!existing) throw new DomainError("NOT_FOUND", "Subscriber store not found");
-  await prisma.storeTenant.delete({ where: { id } });
+  await basePrisma.storeTenant.delete({ where: { id } });
+  clearTenantCache();
   return { deleted: true, id };
 }
