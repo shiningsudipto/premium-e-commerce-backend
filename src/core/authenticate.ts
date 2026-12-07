@@ -42,7 +42,7 @@ export async function permissionsFor(roleNames: string[], audience: RoleRow["aud
 
 // Short-lived principal cache: status changes (disable, archive) apply within 30s,
 // and the access token itself expires within minutes.
-const principalCache = new TtlCache<{ active: boolean; roles: string[]; groupId: string | null }>(30_000);
+const principalCache = new TtlCache<{ found?: boolean; allowed?: boolean; active: boolean; roles: string[]; groupId: string | null }>(30_000);
 
 export function forgetPrincipal(type: "customer" | "admin", id: string) {
   principalCache.delete(`${currentTenantId()}:${type}:${id}`);
@@ -67,9 +67,12 @@ async function loadAdmin(id: string) {
       where: { id },
       select: { tenantId: true, status: true, roles: { select: { role: { select: { name: true } } } } },
     });
-    const allowed = !!u && (u.tenantId === tenantId || (tenantId === DEFAULT_TENANT_ID && u.tenantId === PLATFORM_TENANT_ID));
+    if (!u) return { found: false, allowed: false, active: false, roles: [] as string[], groupId: null };
+    const allowed = u.tenantId === tenantId || (tenantId === DEFAULT_TENANT_ID && u.tenantId === PLATFORM_TENANT_ID);
     return {
-      active: allowed && u.status === "ACTIVE",
+      found: true,
+      allowed,
+      active: u.status === "ACTIVE",
       roles: allowed ? u.roles.map((r) => r.role.name) : [],
       groupId: null,
     };
@@ -105,6 +108,7 @@ export async function actorFromToken(token: string): Promise<Actor> {
   }
 
   const a = await loadAdmin(claims.sub);
+  if (a.found === false || a.allowed === false) throw new DomainError("UNAUTHENTICATED", "Sign in to this store");
   if (!a.active) throw new DomainError("ACCOUNT_DISABLED", "Staff account disabled");
   return {
     type: "admin",
