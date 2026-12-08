@@ -142,6 +142,13 @@ export const storeConfigRouter = new ApiRouter("/v1/store", "Store config")
         enabled: z.boolean(),
         messages: z.array(z.string()),
       }),
+      productCardStyle: z.enum(["default", "editorial", "framed", "merchandising", "quick_select", "tinted_pill", "overlay"]),
+      productCardLabels: z.object({
+        add: z.string(),
+        details: z.string(),
+        shopNow: z.string(),
+        quickView: z.string(),
+      }),
       footer: z.object({
         logoUrl: z.string(),
         brandBlurb: z.string(),
@@ -179,6 +186,13 @@ export const storeConfigRouter = new ApiRouter("/v1/store", "Store config")
         announcement: {
           enabled: await settings.get("announcement.enabled", scope),
           messages: await settings.get("announcement.messages", scope),
+        },
+        productCardStyle: await settings.get("catalog.product_card_style", scope),
+        productCardLabels: {
+          add: await settings.get("catalog.card_add_label", scope),
+          details: await settings.get("catalog.card_details_label", scope),
+          shopNow: await settings.get("catalog.card_shop_label", scope),
+          quickView: await settings.get("catalog.card_quick_view_label", scope),
         },
         footer: {
           logoUrl: await settings.get("footer.logo_url", scope),

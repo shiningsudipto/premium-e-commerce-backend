@@ -6,7 +6,7 @@ import { createSettings, defineSettings } from "../core/settings.js";
 export const settingsRegistry = defineSettings({
   "store.name": {
     schema: z.string().min(1),
-    default: "Premium EC",
+    default: "Voryntis",
     scopes: ["global", "market"],
     permission: "settings.write",
     description: "Store name used in emails and page titles.",
@@ -94,7 +94,7 @@ export const settingsRegistry = defineSettings({
   },
   "notifications.from_name": {
     schema: z.string().min(1),
-    default: "Premium EC",
+    default: "Voryntis",
     scopes: ["global", "market"],
     permission: "notifications.templates.write",
     description: "Sender name on customer emails.",
@@ -247,6 +247,43 @@ export const settingsRegistry = defineSettings({
     scopes: ["global"],
     permission: "settings.write",
     description: "Only customers who bought the product can review it.",
+  },
+
+  // ── Catalog / Storefront display ──
+  "catalog.product_card_style": {
+    schema: z.enum(["default", "editorial", "framed", "merchandising", "quick_select", "tinted_pill", "overlay"]),
+    default: "default" as const,
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Default product card style shown on the storefront /products catalog page.",
+  },
+  "catalog.card_add_label": {
+    schema: z.string().trim().max(40),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Custom button label for Quick add / Add to Bag on product cards. Leave empty for default.",
+  },
+  "catalog.card_details_label": {
+    schema: z.string().trim().max(40),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Custom button label for Details on merchandising product cards. Leave empty for default.",
+  },
+  "catalog.card_shop_label": {
+    schema: z.string().trim().max(40),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Custom button label for Shop Now on tinted pill product cards. Leave empty for default.",
+  },
+  "catalog.card_quick_view_label": {
+    schema: z.string().trim().max(40),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Custom button label for Quick View on overlay product cards. Leave empty for default.",
   },
 
   // ── Announcement bar (storefront topbar) ──

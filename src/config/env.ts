@@ -35,7 +35,7 @@ const envSchema = z.object({
   GUEST_TTL_DAYS: z.coerce.number().default(30),
   // 32-byte key, base64; encrypts MFA secrets and other secrets at rest
   APP_ENCRYPTION_KEY: z.string().refine((v) => Buffer.from(v, "base64").length === 32, "must be 32 bytes, base64-encoded"),
-  MFA_ISSUER: z.string().default("Premium EC"),
+  MFA_ISSUER: z.string().default("Voryntis"),
 
   // Hosted stores (SaaS). Each store runs as its own instance; these tell it its free address on
   // the platform and where shoppers' own domains must point.
@@ -67,7 +67,7 @@ const envSchema = z.object({
   // "true" makes Brevo validate each email without delivering it (tests, staging dry runs)
   BREVO_SANDBOX: z.enum(["true", "false"]).default("false"),
   SMTP_URL: z.string().optional(),
-  EMAIL_FROM: z.string().default("Premium EC <no-reply@example.com>"),
+  EMAIL_FROM: z.string().default("Voryntis <no-reply@example.com>"),
 
   // AI product copy in admin (Google Gemini). Without a key the "Suggest with AI" button explains
   // what's missing. GEMINI_MODEL is tried first; when it's overloaded, slow or retired the request

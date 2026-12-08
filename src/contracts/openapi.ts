@@ -130,7 +130,7 @@ export function buildOpenApi() {
   }
   return {
     openapi: "3.1.0",
-    info: { title: "Premium EC API", version: "1.0.0" },
+    info: { title: "Voryntis API", version: "1.0.0" },
     servers: [{ url: "/" }],
     components: {
       securitySchemes: { bearer: { type: "http", scheme: "bearer", description: "Customer, guest or admin access token, or an sk_ API key" } },
