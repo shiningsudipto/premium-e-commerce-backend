@@ -302,6 +302,85 @@ export const settingsRegistry = defineSettings({
     description: "Messages shown in the topbar announcement strip (separated by ·). Leave empty for defaults.",
   },
 
+  // ── Header / Navbar (storefront) ──
+  "header.variant": {
+    schema: z.enum(["default", "centered-editorial", "saas-split", "dark-search"]),
+    default: "default" as const,
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Storefront navbar layout variation.",
+  },
+  "header.badge_text": {
+    schema: z.string().trim().max(30),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Optional small badge next to the brand in the SaaS Split navbar (e.g. v2.4 or New).",
+  },
+  "header.cta_label": {
+    schema: z.string().trim().max(50),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Primary CTA button label in the SaaS Split navbar.",
+  },
+  "header.cta_url": {
+    schema: z.string().trim().max(300),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Primary CTA button URL in the SaaS Split navbar (e.g. /signup or /products).",
+  },
+  "header.secondary_label": {
+    schema: z.string().trim().max(50),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Secondary link label next to the CTA in the SaaS Split navbar (e.g. Store Admin).",
+  },
+  "header.secondary_url": {
+    schema: z.string().trim().max(300),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Secondary link URL in the SaaS Split navbar (e.g. /admin).",
+  },
+  "header.search_placeholder": {
+    schema: z.string().trim().max(100),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Placeholder text for the inline search bar in the Dark Search navbar.",
+  },
+  "header.bg_color": {
+    schema: z.string().trim().max(16).regex(/^(#[0-9a-fA-F]{3,8})?$/, "Use a hex color like #3B281C"),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Optional navbar background hex color. Leave empty for variant default.",
+  },
+  "header.text_color": {
+    schema: z.string().trim().max(16).regex(/^(#[0-9a-fA-F]{3,8})?$/, "Use a hex color like #1F1A17"),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Optional navbar text/link hex color. Leave empty for variant default.",
+  },
+  "header.accent_color": {
+    schema: z.string().trim().max(16).regex(/^(#[0-9a-fA-F]{3,8})?$/, "Use a hex color like #4D0F28"),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Optional navbar CTA/accent button hex color. Leave empty for variant default.",
+  },
+  "header.accent_text_color": {
+    schema: z.string().trim().max(16).regex(/^(#[0-9a-fA-F]{3,8})?$/, "Use a hex color like #FFFFFF"),
+    default: "",
+    scopes: ["global", "market"],
+    permission: "settings.write",
+    description: "Optional text hex color on navbar CTA/accent buttons. Leave empty for variant default.",
+  },
+
   // ── Footer (storefront) ──
   "footer.variant": {
     schema: z.enum(["default", "dark-editorial", "oxblood-signature", "accent-cta"]),
