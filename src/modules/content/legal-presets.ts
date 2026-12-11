@@ -394,9 +394,289 @@ export const TERMS_CONDITIONS_BLOCKS = [
   },
 ];
 
+export const HOME_PAGE_BLOCKS = [
+  {
+    id: "home-hero",
+    type: "hero_v",
+    props: {
+      variant: "editorial",
+      eyebrow: "CURATED COLLECTION",
+      heading: "Crafted for Everyday Living",
+      subheading:
+        "Explore timeless essentials, thoughtfully designed and built to last—delivered across Bangladesh and beyond.",
+      primaryCtaLabel: "Shop All Products",
+      primaryCtaHref: "/products",
+      secondaryCtaLabel: "About Us",
+      secondaryCtaHref: "/about",
+      align: "left",
+      showNav: false,
+    },
+  },
+  {
+    id: "home-featured-sec",
+    type: "section",
+    props: { background: "none", padding: "lg", maxWidth: "normal", align: "center", gap: "md" },
+    children: [
+      headingBlock(
+        "home-featured-head",
+        "CATALOG",
+        "Featured Arrivals",
+        "Handpicked pieces from our latest release.",
+        "medium",
+      ),
+      {
+        id: "home-featured-grid",
+        type: "product_grid",
+        props: { source: "collection", ref: "bestsellers", cardStyle: "default", columns: 4, rows: 1, limit: 4 },
+      },
+    ],
+  },
+  {
+    id: "home-pillars-sec",
+    type: "section",
+    props: {
+      background: "custom",
+      bgColor: "#F2ECE4",
+      padding: "lg",
+      maxWidth: "normal",
+      align: "center",
+      gap: "md",
+    },
+    children: [
+      {
+        id: "home-pillars-cols",
+        type: "columns",
+        props: { gap: "md", ratio: "equal", align: "top", stackOnMobile: true, reverseOnMobile: false },
+        children: [
+          {
+            id: "home-pillar-1",
+            type: "column",
+            props: {
+              gap: "sm",
+              align: "left",
+              background: "custom",
+              bgColor: "#FFFFFF",
+              padding: "md",
+              borderStyle: "solid",
+              borderWidth: 1,
+              borderColor: "#E6DFD5",
+              radius: "md",
+            },
+            children: [
+              headingBlock("home-p1-h", "01 · QUALITY", "Small-Batch Craft", "Carefully sourced materials with strict quality checks."),
+            ],
+          },
+          {
+            id: "home-pillar-2",
+            type: "column",
+            props: {
+              gap: "sm",
+              align: "left",
+              background: "custom",
+              bgColor: "#FFFFFF",
+              padding: "md",
+              borderStyle: "solid",
+              borderWidth: 1,
+              borderColor: "#E6DFD5",
+              radius: "md",
+            },
+            children: [
+              headingBlock("home-p2-h", "02 · PAYMENTS", "Flexible Checkout", "Pay securely via bKash, Nagad, cards, or Cash on Delivery."),
+            ],
+          },
+          {
+            id: "home-pillar-3",
+            type: "column",
+            props: {
+              gap: "sm",
+              align: "left",
+              background: "custom",
+              bgColor: "#FFFFFF",
+              padding: "md",
+              borderStyle: "solid",
+              borderWidth: 1,
+              borderColor: "#E6DFD5",
+              radius: "md",
+            },
+            children: [
+              headingBlock("home-p3-h", "03 · SUPPORT", "Fast Nationwide Delivery", "Tracked shipping and responsive customer care."),
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "home-newsletter",
+    type: "newsletter",
+    props: { revealOnClick: false },
+  },
+];
+
+export const PRODUCTS_PAGE_BLOCKS = [
+  {
+    id: "products-intro-sec",
+    type: "section",
+    props: {
+      background: "custom",
+      bgColor: "#F2ECE4",
+      padding: "md",
+      maxWidth: "normal",
+      align: "center",
+      gap: "sm",
+    },
+    children: [
+      headingBlock(
+        "products-intro-head",
+        "CATALOG",
+        "All Products",
+        "Browse our complete catalog. Filter by category, collection, or price below.",
+        "medium",
+      ),
+    ],
+  },
+];
+
+export const ABOUT_US_PAGE_BLOCKS = [
+  {
+    id: "about-hero-sec",
+    type: "section",
+    props: { background: "none", padding: "lg", maxWidth: "normal", align: "center", gap: "md" },
+    children: [
+      {
+        id: "about-hero-cols",
+        type: "columns",
+        props: { gap: "lg", ratio: "60-40", align: "center", stackOnMobile: true, reverseOnMobile: false },
+        children: [
+          {
+            id: "about-hero-left",
+            type: "column",
+            props: { gap: "md", align: "left", background: "none", padding: "none" },
+            children: [
+              headingBlock(
+                "about-hero-heading",
+                "OUR STORY · VORYNTIS",
+                "The Future of Commerce Infrastructure",
+                "Voryntis is a unified digital commerce platform empowering modern brands to launch, manage, and scale isolated online storefronts with zero engineering overhead.",
+                "large",
+              ),
+              {
+                id: "about-hero-cta",
+                type: "button",
+                props: { label: "Explore Products", href: "/products", variant: "primary", size: "md", align: "left", showArrow: true, radius: "md" },
+              },
+            ],
+          },
+          {
+            id: "about-hero-right",
+            type: "column",
+            props: { gap: "sm", align: "center", background: "none", padding: "none" },
+            children: [
+              {
+                id: "about-hero-img",
+                type: "image",
+                props: { url: "/images/about-saas-banner.jpg", alt: "Voryntis storefront platform", size: "full", align: "center", fit: "cover" },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "about-brand-sec",
+    type: "section",
+    props: {
+      background: "custom",
+      bgColor: "#F2ECE4",
+      padding: "lg",
+      maxWidth: "normal",
+      align: "center",
+      gap: "md",
+    },
+    children: [
+      headingBlock(
+        "about-brand-head",
+        "BRAND IDENTITY & MEANING",
+        "Voryntis — The Next Evolution of Commerce",
+        "Innovation · Scalability · Independence · Intelligence · Simplicity",
+        "medium",
+      ),
+      {
+        id: "about-brand-cols",
+        type: "columns",
+        props: { gap: "md", ratio: "equal", align: "top", stackOnMobile: true, reverseOnMobile: false },
+        children: [
+          {
+            id: "about-brand-vory",
+            type: "column",
+            props: {
+              gap: "sm",
+              align: "left",
+              background: "custom",
+              bgColor: "#FFFFFF",
+              padding: "md",
+              borderStyle: "solid",
+              borderWidth: 1,
+              borderColor: "#E6DFD5",
+              radius: "md",
+            },
+            children: [
+              headingBlock(
+                "about-vory-h",
+                "01 · VORY",
+                "Forward Movement",
+                "Vory evokes forward movement, velocity, and continuous evolution—built for merchants who launch fast and scale without friction.",
+              ),
+            ],
+          },
+          {
+            id: "about-brand-ntis",
+            type: "column",
+            props: {
+              gap: "sm",
+              align: "left",
+              background: "custom",
+              bgColor: "#FFFFFF",
+              padding: "md",
+              borderStyle: "solid",
+              borderWidth: 1,
+              borderColor: "#E6DFD5",
+              radius: "md",
+            },
+            children: [
+              headingBlock(
+                "about-ntis-h",
+                "02 · NTIS",
+                "Technical Precision",
+                "ntis gives the name a distinctive, sophisticated technology-company character—reflecting reliable multi-tenant architecture underneath.",
+              ),
+            ],
+          },
+        ],
+      },
+    ],
+  },
+];
+
 export async function seedDefaultLegalPages(tx: Prisma.TransactionClient, tenantId: string) {
   const now = new Date();
   const pages = [
+    {
+      handle: "home",
+      title: "Home",
+      blocks: HOME_PAGE_BLOCKS,
+    },
+    {
+      handle: "products",
+      title: "Products",
+      blocks: PRODUCTS_PAGE_BLOCKS,
+    },
+    {
+      handle: "about-us",
+      title: "About Us",
+      blocks: ABOUT_US_PAGE_BLOCKS,
+    },
     {
       handle: "privacy-policy",
       title: "Privacy Policy",
