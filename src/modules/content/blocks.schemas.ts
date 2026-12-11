@@ -544,7 +544,9 @@ export const blockRegistry: Record<string, BlockDef> = {
     label: "Section",
     group: "layout",
     props: z.object({
-      background: z.enum(["none", "tinted", "light", "dark"]).default("none"),
+      background: z.enum(["none", "tinted", "light", "dark", "custom"]).default("none"),
+      bgColor: z.string().max(40).optional().describe("Custom section background color (hex, e.g. #3B281C)."),
+      textColor: z.string().max(40).optional().describe("Custom text color inside this section (hex, e.g. #F6E1CE)."),
       padding: z.enum(["none", "sm", "md", "lg"]).default("md"),
       maxWidth: z.enum(["normal", "wide", "full"]).default("normal"),
       contentWidth: z
@@ -577,6 +579,7 @@ export const blockRegistry: Record<string, BlockDef> = {
       align: z.enum(["left", "center", "right"]).default("left"),
       background: z.enum(["none", "tinted", "light", "custom"]).default("none"),
       bgColor: z.string().max(40).optional().describe("Custom column background color (hex, e.g. #FAF7F2)."),
+      textColor: z.string().max(40).optional().describe("Custom text color inside this column (hex, e.g. #FFFFFF)."),
       padding: z.enum(["none", "sm", "md", "lg"]).default("none"),
       borderStyle: z
         .enum(["none", "solid", "dashed", "dotted"])
@@ -585,6 +588,10 @@ export const blockRegistry: Record<string, BlockDef> = {
       borderWidth: z.number().int().min(0).max(12).default(1).describe("Border thickness in px."),
       borderColor: z.string().max(40).optional().describe("Border color (hex, e.g. #E6DFD5)."),
       radius: z.enum(["none", "sm", "md", "lg"]).default("md").describe("Corner radius of the column."),
+      sticky: z
+        .boolean()
+        .default(false)
+        .describe("Pin this column to the viewport while scrolling (for sidebars & table of contents)."),
     }),
     defaults: {
       gap: "sm",
@@ -594,6 +601,7 @@ export const blockRegistry: Record<string, BlockDef> = {
       borderStyle: "none",
       borderWidth: 1,
       radius: "md",
+      sticky: false,
     },
     container: true,
   },
@@ -752,6 +760,104 @@ export const blockRegistry: Record<string, BlockDef> = {
       secondaryCtaHref: "/pages/our-craft",
       align: "left",
       showNav: true,
+    },
+  },
+  legal_document: {
+    label: "Legal Document",
+    group: "content",
+    props: z.object({
+      heroTheme: z
+        .enum(["light", "dark"])
+        .default("light")
+        .describe("Light tinted header (Privacy Policy) or dark tobacco header (Terms & Conditions)."),
+      eyebrow: z.string().max(80).default("TRUST & DATA GOVERNANCE"),
+      title: z.string().max(120).default("Privacy Policy"),
+      subtitle: z.string().max(500).optional(),
+      docBadge: z.string().max(60).optional().describe("Small document badge, e.g. DOC · PRIVACY v2.4"),
+      effectiveDate: z.string().max(60).optional().describe("e.g. Effective Dec 10, 2026"),
+      calloutTitle: z.string().max(100).optional().describe("Right-side highlight card title."),
+      calloutBody: z.string().max(400).optional().describe("Right-side highlight card description."),
+      tocHeading: z.string().max(80).default("TABLE OF CONTENTS"),
+      sidebarCardTheme: z.enum(["accent", "primary"]).default("accent"),
+      sidebarEyebrow: z.string().max(80).optional(),
+      sidebarText: z.string().max(300).optional(),
+      sidebarEmail: z.string().max(120).optional(),
+      sections: z
+        .array(
+          z.object({
+            tag: z.string().max(60).optional().describe("e.g. 01 · COLLECTION"),
+            title: z.string().min(1).max(160),
+            body: z.string().max(4000).describe("Paragraphs separated by blank lines; prefix lines with '- ' for bullets."),
+            tableCsv: z
+              .string()
+              .max(4000)
+              .optional()
+              .describe("Optional table: one row per line, columns separated by | (first row = header)."),
+          }),
+        )
+        .min(1)
+        .max(30),
+    }),
+    defaults: {
+      heroTheme: "light",
+      eyebrow: "TRUST & DATA GOVERNANCE",
+      title: "Privacy Policy",
+      subtitle: "How we collect, protect, and manage customer and storefront data.",
+      docBadge: "DOC · PRIVACY v2.4",
+      effectiveDate: "Effective Dec 10, 2026",
+      calloutTitle: "Tenant Isolation Guarantee",
+      calloutBody: "Every merchant storefront operates with logically isolated catalog, order, and CRM records.",
+      tocHeading: "TABLE OF CONTENTS",
+      sidebarCardTheme: "accent",
+      sidebarEyebrow: "PRIVACY DESK",
+      sidebarText: "Need a Data Processing Addendum (DPA) or data export request?",
+      sidebarEmail: "privacy@voryntis.com",
+      sections: [
+        {
+          tag: "01 · COLLECTION",
+          title: "Information We Collect",
+          body: "We collect the details you provide when creating an account, placing an order, or contacting support.",
+        },
+      ],
+    },
+  },
+  table_of_contents: {
+    label: "Table of Contents",
+    group: "content",
+    props: z.object({
+      heading: z.string().max(80).default("TABLE OF CONTENTS"),
+      items: z
+        .array(
+          z.object({
+            label: z.string().min(1).max(160),
+            anchor: z.string().max(80).optional().describe("Optional anchor link (e.g. #sec-1)."),
+          }),
+        )
+        .min(1)
+        .max(30),
+    }),
+    defaults: {
+      heading: "TABLE OF CONTENTS",
+      items: [
+        { label: "Information We Collect", anchor: "#sec-1" },
+        { label: "Data & Security", anchor: "#sec-2" },
+        { label: "Contact", anchor: "#sec-3" },
+      ],
+    },
+  },
+  data_table: {
+    label: "Data Table",
+    group: "content",
+    props: z.object({
+      caption: z.string().max(160).optional().describe("Optional small caption above the table."),
+      tableCsv: z
+        .string()
+        .max(6000)
+        .default("Column 1 | Column 2\nRow 1 | Value 1\nRow 2 | Value 2")
+        .describe("One row per line, columns separated by | (first row = table header)."),
+    }),
+    defaults: {
+      tableCsv: "Data Category | Retention Window | Deletion Method\nStorefront & Catalog | Active + 30 days | Automated purge",
     },
   },
   custom_html: {

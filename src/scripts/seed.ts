@@ -7,6 +7,7 @@ import { hashPassword } from "../core/crypto.js";
 import { launchFlags } from "../core/flags.js";
 import { defaultRoles, SYSTEM_ROLE } from "../core/permissions.js";
 import { basePrisma, DEFAULT_TENANT_ID, PLATFORM_TENANT_ID, prisma } from "../lib/prisma.js";
+import { seedDefaultLegalPages } from "../modules/content/legal-presets.js";
 import { ensureEmailTemplates } from "./email-templates.js";
 import { createProduct, setProductStatus } from "../modules/catalog/product.service.js";
 
@@ -320,6 +321,7 @@ async function main() {
   await shippingAndTax();
   await catalog(priceList.id);
   await growth();
+  await seedDefaultLegalPages(prisma, DEFAULT_TENANT_ID);
   console.log("Seed complete.");
   if (created) console.log(`Owner account: ${created.email} / ${created.password}  (MFA enrollment is required at first sign-in)`);
   if (createdSuperAdmin) {

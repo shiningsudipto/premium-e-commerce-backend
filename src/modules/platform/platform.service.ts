@@ -4,6 +4,7 @@ import { hashPassword } from "../../core/crypto.js";
 import { DomainError } from "../../core/errors.js";
 import { logger } from "../../core/logger.js";
 import { defaultRoles, SYSTEM_ROLE } from "../../core/permissions.js";
+import { seedDefaultLegalPages } from "../content/legal-presets.js";
 import { clearTenantCache } from "../../core/tenant-context.js";
 import { basePrisma, DEFAULT_TENANT_ID, PLATFORM_TENANT_ID, prisma, runWithTenant } from "../../lib/prisma.js";
 import { ensureEmailTemplates } from "../../scripts/email-templates.js";
@@ -307,6 +308,7 @@ export async function provisionStoreTenant(input: ProvisionInput) {
         { tenantId, key: "store.support_email", scope: "GLOBAL", scopeId: "", value: email },
       ],
     });
+    await seedDefaultLegalPages(tx, tenantId);
 
     await tx.adminUser.create({
       data: {
