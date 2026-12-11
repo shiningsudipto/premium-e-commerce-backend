@@ -515,8 +515,29 @@ export const blockRegistry: Record<string, BlockDef> = {
       stackOnMobile: z.boolean().default(true).describe("On phones, put the columns under each other."),
       // when stacked on phones, show the last column first (e.g. image above text)
       reverseOnMobile: z.boolean().default(false).describe("When stacked on phones, show the last column first (e.g. the image above the text)."),
+      background: z.enum(["none", "tinted", "light", "custom"]).default("none"),
+      bgColor: z.string().max(40).optional().describe("Custom columns background color (hex, e.g. #FAF7F2)."),
+      padding: z.enum(["none", "sm", "md", "lg"]).default("none"),
+      borderStyle: z
+        .enum(["none", "solid", "dashed", "dotted"])
+        .default("none")
+        .describe("Border around the columns row; choose 'none' to remove."),
+      borderWidth: z.number().int().min(0).max(12).default(1).describe("Border thickness in px."),
+      borderColor: z.string().max(40).optional().describe("Border color (hex, e.g. #E6DFD5)."),
+      radius: z.enum(["none", "sm", "md", "lg"]).default("md").describe("Corner radius of the columns row."),
     }),
-    defaults: { gap: "md", ratio: "equal", align: "top", stackOnMobile: true, reverseOnMobile: false },
+    defaults: {
+      gap: "md",
+      ratio: "equal",
+      align: "top",
+      stackOnMobile: true,
+      reverseOnMobile: false,
+      background: "none",
+      padding: "none",
+      borderStyle: "none",
+      borderWidth: 1,
+      radius: "md",
+    },
     container: true,
   },
   section: {
@@ -547,12 +568,33 @@ export const blockRegistry: Record<string, BlockDef> = {
     label: "Column",
     group: "layout",
     props: z.object({
+      eyebrow: z
+        .string()
+        .max(80)
+        .optional()
+        .describe("Optional small label at the top of the column (e.g. Column 1). Clear to remove."),
       gap: z.enum(["none", "sm", "md", "lg"]).default("sm"),
       align: z.enum(["left", "center", "right"]).default("left"),
-      background: z.enum(["none", "tinted", "light"]).default("none"),
+      background: z.enum(["none", "tinted", "light", "custom"]).default("none"),
+      bgColor: z.string().max(40).optional().describe("Custom column background color (hex, e.g. #FAF7F2)."),
       padding: z.enum(["none", "sm", "md", "lg"]).default("none"),
+      borderStyle: z
+        .enum(["none", "solid", "dashed", "dotted"])
+        .default("none")
+        .describe("Border around the column; choose 'none' to remove."),
+      borderWidth: z.number().int().min(0).max(12).default(1).describe("Border thickness in px."),
+      borderColor: z.string().max(40).optional().describe("Border color (hex, e.g. #E6DFD5)."),
+      radius: z.enum(["none", "sm", "md", "lg"]).default("md").describe("Corner radius of the column."),
     }),
-    defaults: { gap: "sm", align: "left", background: "none", padding: "none" },
+    defaults: {
+      gap: "sm",
+      align: "left",
+      background: "none",
+      padding: "none",
+      borderStyle: "none",
+      borderWidth: 1,
+      radius: "md",
+    },
     container: true,
   },
   button: {
