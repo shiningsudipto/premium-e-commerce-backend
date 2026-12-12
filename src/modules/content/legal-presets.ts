@@ -697,10 +697,10 @@ export async function seedDefaultLegalPages(tx: Prisma.TransactionClient, tenant
   for (const p of pages) {
     const existing = await tx.page.findUnique({
       where: { tenantId_handle: { tenantId, handle: p.handle } },
-      select: { id: true, blocks: true },
+      select: { id: true, title: true, blocks: true, publishedVersionId: true },
     });
     if (!existing) {
-      await tx.page.create({
+      const created = await tx.page.create({
         data: {
           tenantId,
           handle: p.handle,
@@ -711,19 +711,61 @@ export async function seedDefaultLegalPages(tx: Prisma.TransactionClient, tenant
           blocks: p.blocks as Prisma.InputJsonValue,
         },
       });
-    } else if (
-      Array.isArray(existing.blocks) &&
-      ((existing.blocks.length === 1 &&
-        (existing.blocks[0] as { type?: string } | null)?.type === "legal_document") ||
-        ((existing.blocks[0] as { id?: string } | null)?.id === "pp-hero-sec" &&
-          !JSON.stringify(existing.blocks).includes('"sticky":true')) ||
-        ((existing.blocks[0] as { id?: string } | null)?.id === "tc-hero-sec" &&
-          !JSON.stringify(existing.blocks).includes('"sticky":true')))
-    ) {
-      await tx.page.update({
-        where: { id: existing.id },
-        data: { blocks: p.blocks as Prisma.InputJsonValue },
+      const version = await tx.pageVersion.create({
+        data: {
+          tenantId,
+          pageId: created.id,
+          number: 1,
+          title: p.title,
+          blocks: p.blocks as Prisma.InputJsonValue,
+          seo: {},
+          note: "Seeded default page",
+          createdById: null,
+        },
       });
+      await tx.page.update({
+        where: { id: created.id },
+        data: { publishedVersionId: version.id },
+      });
+    } else {
+      const isLegacySeeded =
+        Array.isArray(existing.blocks) &&
+        ((existing.blocks.length === 1 &&
+          (existing.blocks[0] as { type?: string } | null)?.type === "legal_document") ||
+          ((existing.blocks[0] as { id?: string } | null)?.id === "pp-hero-sec" &&
+            !JSON.stringify(existing.blocks).includes('"sticky":true')) ||
+          ((existing.blocks[0] as { id?: string } | null)?.id === "tc-hero-sec" &&
+            !JSON.stringify(existing.blocks).includes('"sticky":true')));
+
+      const nextBlocks = isLegacySeeded ? (p.blocks as Prisma.InputJsonValue) : (existing.blocks as Prisma.InputJsonValue);
+      if (isLegacySeeded || !existing.publishedVersionId) {
+        const last = await tx.pageVersion.findFirst({
+          where: { pageId: existing.id },
+          orderBy: { number: "desc" },
+          select: { number: true },
+        });
+        const version = await tx.pageVersion.create({
+          data: {
+            tenantId,
+            pageId: existing.id,
+            number: (last?.number ?? 0) + 1,
+            title: existing.title || p.title,
+            blocks: nextBlocks,
+            seo: {},
+            note: "Published default page",
+            createdById: null,
+          },
+        });
+        await tx.page.update({
+          where: { id: existing.id },
+          data: {
+            status: "ACTIVE",
+            publishedAt: now,
+            publishedVersionId: version.id,
+            ...(isLegacySeeded ? { blocks: nextBlocks } : {}),
+          },
+        });
+      }
     }
   }
 }

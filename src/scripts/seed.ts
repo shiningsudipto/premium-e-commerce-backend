@@ -321,7 +321,11 @@ async function main() {
   await shippingAndTax();
   await catalog(priceList.id);
   await growth();
-  await seedDefaultLegalPages(prisma, DEFAULT_TENANT_ID);
+  const tenants = await basePrisma.storeTenant.findMany({ select: { id: true } });
+  const tenantIds = tenants.length ? tenants.map((t) => t.id) : [DEFAULT_TENANT_ID];
+  for (const tenantId of tenantIds) {
+    await seedDefaultLegalPages(prisma, tenantId);
+  }
   console.log("Seed complete.");
   if (created) console.log(`Owner account: ${created.email} / ${created.password}  (MFA enrollment is required at first sign-in)`);
   if (createdSuperAdmin) {
