@@ -1,0 +1,58 @@
+enum FeaturePriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum FeatureRequestStatus {
+  OPEN
+  UNDER_REVIEW
+  PLANNED
+  IN_PROGRESS
+  SHIPPED
+  DECLINED
+}
+
+enum IssueReportStatus {
+  OPEN
+  INVESTIGATING
+  RESOLVED
+  CLOSED
+}
+
+model FeatureRequest {
+  id          String               @id @default(cuid())
+  tenantId    String               @default("demo")
+  storeName   String
+  authorEmail String
+  authorName  String?
+  title       String
+  category    String               @default("General")
+  priority    FeaturePriority      @default(MEDIUM)
+  description String
+  status      FeatureRequestStatus @default(OPEN)
+  adminNote   String?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  @@index([tenantId, createdAt])
+  @@index([status, createdAt])
+}
+
+model IssueReport {
+  id             String            @id @default(cuid())
+  tenantId       String            @default("demo")
+  reporterName   String?
+  reporterEmail  String
+  orderNumber    String?
+  category       String            @default("General")
+  title          String
+  description    String
+  pageUrl        String?
+  status         IssueReportStatus @default(OPEN)
+  resolutionNote String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([tenantId, status, createdAt])
+}

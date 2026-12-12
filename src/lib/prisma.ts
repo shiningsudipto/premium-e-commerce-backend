@@ -34,6 +34,8 @@ const TENANT_SCOPED_MODELS = new Set([
   "ApiKey",
   "Domain",
   "AiKey",
+  "FeatureRequest",
+  "IssueReport",
   "NewsletterSubscriber",
   "Promotion",
   "PromotionCode",
