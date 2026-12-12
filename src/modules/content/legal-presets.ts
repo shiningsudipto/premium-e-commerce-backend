@@ -713,7 +713,6 @@ export async function seedDefaultLegalPages(tx: Prisma.TransactionClient, tenant
       });
       const version = await tx.pageVersion.create({
         data: {
-          tenantId,
           pageId: created.id,
           number: 1,
           title: p.title,
@@ -746,7 +745,6 @@ export async function seedDefaultLegalPages(tx: Prisma.TransactionClient, tenant
         });
         const version = await tx.pageVersion.create({
           data: {
-            tenantId,
             pageId: existing.id,
             number: (last?.number ?? 0) + 1,
             title: existing.title || p.title,
