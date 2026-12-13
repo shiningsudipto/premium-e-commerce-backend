@@ -482,7 +482,16 @@ export async function importProduct(actor: Actor, p: ImportedProduct, priceListI
         where: { tenantId_handle: { tenantId: currentTenantId(), handle: p.handle } },
         include: { variants: true },
       });
-      const description = p.description ? ({ type: "text", text: p.description } as Prisma.InputJsonValue) : undefined;
+      const description = p.description?.trim()
+        ? ({
+            type: "doc",
+            content: p.description
+              .split(/\n{2,}/)
+              .map((para) => para.trim())
+              .filter(Boolean)
+              .map((para) => ({ type: "paragraph", content: [{ type: "text", text: para }] })),
+          } as Prisma.InputJsonValue)
+        : undefined;
       const product = existing
         ? await tx.product.update({
             where: { id: existing.id },
