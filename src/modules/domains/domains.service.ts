@@ -78,18 +78,53 @@ export async function primaryUrl(): Promise<string> {
 
 // ---- DNS -------------------------------------------------------------------------------------------
 
-const resolver = new Resolver({ timeout: 4_000, tries: 2 });
+const systemResolver = new Resolver({ timeout: 4_000, tries: 2 });
+const publicResolver = new Resolver({ timeout: 4_000, tries: 2 });
+publicResolver.setServers(["1.1.1.1", "8.8.8.8"]);
 const none = () => [] as string[];
 
-async function lookup(hostname: string, target: Target): Promise<DnsAnswers> {
+async function dohLookup(name: string, type: "A" | "CNAME" | "TXT"): Promise<string[]> {
+  try {
+    const res = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(name)}&type=${type}`, {
+      signal: AbortSignal.timeout(4_000),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { Status?: number; Answer?: { type?: number; data?: string }[] };
+    if (data.Status !== 0 || !Array.isArray(data.Answer)) return [];
+    const typeCode = type === "A" ? 1 : type === "CNAME" ? 5 : 16;
+    return data.Answer.filter((a) => a.type === typeCode && typeof a.data === "string").map((a) =>
+      type === "TXT" ? a.data!.replace(/^"|"$/g, "") : a.data!,
+    );
+  } catch {
+    return [];
+  }
+}
+
+async function resolveWithFallback(res: Resolver, hostname: string, target: Target): Promise<DnsAnswers> {
   const [cname, a, txt, targetIps] = await Promise.all([
-    resolver.resolveCname(hostname).catch(none),
-    resolver.resolve4(hostname).catch(none),
-    resolver
+    res.resolveCname(hostname).catch(none),
+    res.resolve4(hostname).catch(none),
+    res
       .resolveTxt(`_shop-verify.${hostname}`)
       .then((rows) => rows.map((parts) => parts.join("")))
       .catch(none),
-    target.cname ? resolver.resolve4(target.cname).catch(none) : Promise.resolve([] as string[]),
+    target.cname ? res.resolve4(target.cname).catch(none) : Promise.resolve([] as string[]),
+  ]);
+  return { cname, a, txt, targetIps };
+}
+
+async function lookup(hostname: string, target: Target): Promise<DnsAnswers> {
+  const pub = await resolveWithFallback(publicResolver, hostname, target);
+  if (pub.a.length || pub.cname.length || pub.txt.length) return pub;
+
+  const sys = await resolveWithFallback(systemResolver, hostname, target);
+  if (sys.a.length || sys.cname.length || sys.txt.length) return sys;
+
+  const [cname, a, txt, targetIps] = await Promise.all([
+    dohLookup(hostname, "CNAME"),
+    dohLookup(hostname, "A"),
+    dohLookup(`_shop-verify.${hostname}`, "TXT"),
+    target.cname ? dohLookup(target.cname, "A") : Promise.resolve([] as string[]),
   ]);
   return { cname, a, txt, targetIps };
 }
