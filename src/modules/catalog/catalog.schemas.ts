@@ -220,7 +220,7 @@ export const listingQuery = z
     inStock: z.stringbool().optional(),
     sort: z.enum(["featured", "newest", "price_asc", "price_desc", "title_asc", "relevance"]).default("featured"),
     page: z.coerce.number().int().min(1).max(1000).default(1),
-    pageSize: z.coerce.number().int().min(1).max(100).default(24),
+    pageSize: z.coerce.number().int().min(1).max(100).default(9),
     facets: z.stringbool().default(true),
   })
   .catchall(csvList)
